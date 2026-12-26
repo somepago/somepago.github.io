@@ -729,7 +729,7 @@ body.notion-blog footer p {
 /* ================================================================== */
 /* Crisp Lab Accent (Style 3)                                          */
 /* Space Grotesk headings · Inter body · JetBrains Mono for nav, meta,  */
-/* #tags, code and note numbers · cobalt accent                        */
+/* #tags, code and note numbers · royal red accent                     */
 /* ================================================================== */
 
 @font-face {
@@ -750,27 +750,29 @@ body.notion-blog footer p {
 
 body.notion-blog {
     --bg: #FFFFFF;
-    --surface: #F7F8FC;
-    --surface-hover: #F1F3FB;
+    --surface: #F8F6F5;
+    --surface-hover: #F6F1F2;
     --text: #37352F;
     --heading: #191919;
-    --text-muted: #5C6273;
-    --text-faint: #767C8E;
-    --border: #E6E8F0;
-    --border-strong: #D3D7E5;
-    --accent: #3B5BDB;
-    --accent-soft: #EDF2FF;
-    --accent-soft-hover: #E0E7FF;
-    --code-bg: #F6F7FB;
-    --inline-code: #364FC7;
-    --inline-code-bg: #EDF2FF;
-    --quote-bar: #3B5BDB;
+    --text-muted: #625C5E;
+    --text-faint: #7C7476;
+    --border: #EAE6E7;
+    --border-strong: #DDD6D8;
+    --accent: #9E1B32;
+    --accent-hover: #781325;
+    --accent-soft: #FDF2F4;
+    --accent-soft-hover: #FBE8EC;
+    --accent-border: #EFCAD2;
+    --code-bg: #F6F4F3;
+    --inline-code: #8B172B;
+    --inline-code-bg: #F4F3F1;
+    --quote-bar: #9E1B32;
 
     --display: 'Space Grotesk', 'Inter', ui-sans-serif, sans-serif;
     --notion-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
-body.notion-blog ::selection { background: rgba(59, 91, 219, 0.18); }
+body.notion-blog ::selection { background: rgba(158, 27, 50, 0.18); }
 
 /* Headings */
 body.notion-blog .container > header h1,
@@ -863,7 +865,7 @@ body.notion-blog .post-header { border-bottom: 2px solid var(--heading); }
 /* Post content */
 body.notion-blog .post-content h2 { font-size: 1.85rem; font-weight: 700; letter-spacing: -0.03em; }
 body.notion-blog .post-content h3 { font-size: 1.35rem; font-weight: 600; letter-spacing: -0.02em; }
-body.notion-blog .post-content a { text-decoration-color: rgba(59, 91, 219, 0.5); text-decoration-thickness: 1.5px; }
+body.notion-blog .post-content a { text-decoration-color: rgba(158, 27, 50, 0.5); text-decoration-thickness: 1.5px; }
 body.notion-blog .post-content a:hover { color: var(--accent); text-decoration-color: var(--accent); }
 body.notion-blog .post-content > p[style*="italic"] a { text-decoration-color: var(--border-strong) !important; }
 body.notion-blog .post-content > p[style*="italic"] a:hover { color: var(--accent) !important; }
@@ -913,24 +915,26 @@ body.notion-blog .info-box strong:first-child { color: var(--accent); }
 @media (prefers-color-scheme: dark) {
     body.notion-blog {
         --bg: #191919;
-        --surface: #22242B;
-        --surface-hover: #262933;
+        --surface: #242122;
+        --surface-hover: #2B2628;
         --text: #D4D4D4;
         --heading: #F0EFED;
-        --text-muted: #A0A4B3;
-        --text-faint: #8E93A6;
-        --border: #2E3038;
-        --border-strong: #3E414C;
-        --accent: #91A7FF;
-        --accent-soft: #1E2440;
-        --accent-soft-hover: #252C4F;
-        --code-bg: #202228;
-        --inline-code: #A5B8FF;
-        --inline-code-bg: #1E2440;
-        --quote-bar: #748FFC;
+        --text-muted: #A8A1A3;
+        --text-faint: #968E90;
+        --border: #332E30;
+        --border-strong: #463E40;
+        --accent: #F47C91;
+        --accent-hover: #F8A3B2;
+        --accent-soft: #28181C;
+        --accent-soft-hover: #341E23;
+        --accent-border: #4A2A31;
+        --code-bg: #221F20;
+        --inline-code: #E8B4BC;
+        --inline-code-bg: #2A2426;
+        --quote-bar: #F06A82;
     }
 
-    body.notion-blog ::selection { background: rgba(116, 143, 252, 0.35); }
+    body.notion-blog ::selection { background: rgba(240, 106, 130, 0.35); }
     body.notion-blog .blog-list,
     body.notion-blog .post-header { border-top-color: #E6E6E4; }
     body.notion-blog .post-header { border-bottom-color: #E6E6E4; }
@@ -943,7 +947,7 @@ body.notion-blog .info-box strong:first-child { color: var(--accent); }
     body.notion-blog .tag.t-amber    { background: #3A2F1B; color: #E8C27A; }
     body.notion-blog .tag.t-blush    { background: #3B2229; color: #F0A3B3; }
 
-    body.notion-blog .post-content a { text-decoration-color: rgba(145, 167, 255, 0.55); }
+    body.notion-blog .post-content a { text-decoration-color: rgba(244, 124, 145, 0.55); }
     body.notion-blog .post-content a:hover { color: var(--accent); text-decoration-color: var(--accent); }
 }
 
@@ -956,7 +960,7 @@ body.notion-blog .info-box strong:first-child { color: var(--accent); }
 /*     <h3>  numbered subsection, e.g. "1.1 ..." (Notion Heading 2)      */
 /*     <h4>  sub-subsection, e.g. "DeepSeekMoE vs GShard" (Heading 3)    */
 /*     <h5>, <h6>  further nested subsection levels (supported)          */
-/*     .heading-accent  optional: cobalt heading text                    */
+/*     .heading-accent  optional: royal red heading text                 */
 /*     .heading-rule    optional: thin rule under an h2                  */
 /*   Divider        <hr>  (Notion divider)                               */
 /*   Toggle         <details class="toggle"><summary>Title</summary>     */
@@ -965,8 +969,8 @@ body.notion-blog .info-box strong:first-child { color: var(--accent); }
 /*   Callout        <aside class="callout callout-gray">                 */
 /*                    <div class="callout-icon">⏱️</div>                  */
 /*                    <div class="callout-body"><p>...</p></div></aside> */
-/*                  colors: callout-gray (default), -yellow, -blue,      */
-/*                  -personal (author's voice note, cobalt accent bar)   */
+/*                  colors: callout-gray (default), -yellow, -accent,    */
+/*                  -personal (author's voice note, royal red accent bar) */
 /*   Math (KaTeX)   <span class="math-inline">\\( ... \\)</span>           */
 /*                  <div class="math-display">$$ ... $$</div>             */
 /*   Hero image     <figure class="post-hero"><img></figure>             */
@@ -1223,3 +1227,22 @@ body.notion-blog .distill-toc ol.toc-sublist {
     border-left: 1px solid var(--border-strong);
 }
 body.notion-blog .distill-toc ol.toc-sublist li { font-size: 0.95em; }
+
+/* Royal red: darker hover shade on accent links */
+body.notion-blog :is(.container, .distill-post) > nav a:hover,
+body.notion-blog .back-link:hover,
+body.notion-blog .blog-post:hover h2 a,
+body.notion-blog .post-content a:hover { color: var(--accent-hover); }
+body.notion-blog .post-content a:hover { text-decoration-color: var(--accent-hover); }
+body.notion-blog .post-content > p[style*="italic"] a:hover { color: var(--accent-hover) !important; }
+
+/* Soft rose edge on tinted accent surfaces */
+body.notion-blog .distill-toc { box-shadow: inset 0 0 0 1px var(--accent-border); }
+body.notion-blog .post-content .callout-personal,
+body.notion-blog .info-box { box-shadow: inset 0 0 0 1px var(--accent-border); }
+body.notion-blog .post-content :not(pre) > code { border: 1px solid var(--border); }
+
+@media (max-width: 1279px) {
+    body.notion-blog .sidenote,
+    body.notion-blog .marginnote { box-shadow: inset 0 0 0 1px var(--accent-border); }
+}
