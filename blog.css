@@ -725,3 +725,501 @@ body.notion-blog footer p {
     body.notion-blog .blog-post:hover .tag { background: rgba(135, 131, 120, 0.32); }
     body.notion-blog .post-content a { text-decoration-color: rgba(212, 212, 212, 0.4); }
 }
+
+/* ================================================================== */
+/* Crisp Lab Accent (Style 3)                                          */
+/* Space Grotesk headings · Inter body · JetBrains Mono for nav, meta,  */
+/* #tags, code and note numbers · cobalt accent                        */
+/* ================================================================== */
+
+@font-face {
+    font-family: 'Space Grotesk';
+    src: url('static/fonts/SpaceGrotesk-latin.woff2') format('woff2');
+    font-weight: 300 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    src: url('static/fonts/JetBrainsMono-latin.woff2') format('woff2');
+    font-weight: 100 800;
+    font-style: normal;
+    font-display: swap;
+}
+
+body.notion-blog {
+    --bg: #FFFFFF;
+    --surface: #F7F8FC;
+    --surface-hover: #F1F3FB;
+    --text: #37352F;
+    --heading: #191919;
+    --text-muted: #5C6273;
+    --text-faint: #767C8E;
+    --border: #E6E8F0;
+    --border-strong: #D3D7E5;
+    --accent: #3B5BDB;
+    --accent-soft: #EDF2FF;
+    --accent-soft-hover: #E0E7FF;
+    --code-bg: #F6F7FB;
+    --inline-code: #364FC7;
+    --inline-code-bg: #EDF2FF;
+    --quote-bar: #3B5BDB;
+
+    --display: 'Space Grotesk', 'Inter', ui-sans-serif, sans-serif;
+    --notion-mono: 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+}
+
+body.notion-blog ::selection { background: rgba(59, 91, 219, 0.18); }
+
+/* Headings */
+body.notion-blog .container > header h1,
+body.notion-blog .post-header h1,
+body.notion-blog .blog-post h2,
+body.notion-blog .post-content h2,
+body.notion-blog .post-content h3,
+body.notion-blog .references h2,
+body.notion-blog .post-content .paper-content a {
+    font-family: var(--display);
+}
+
+/* Nav in mono */
+body.notion-blog :is(.container, .distill-post) > nav a {
+    font-family: var(--notion-mono);
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+body.notion-blog :is(.container, .distill-post) > nav a:hover { background: var(--accent-soft); color: var(--accent); }
+body.notion-blog :is(.container, .distill-post) > nav a.active { background: var(--accent-soft); color: var(--accent); }
+
+/* Index: mono eyebrow + bold display title */
+body.notion-blog .lab-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-family: var(--notion-mono);
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--accent);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin: 0 0 0.7rem;
+}
+body.notion-blog .lab-kicker::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--accent);
+    display: inline-block;
+}
+body.notion-blog .container > header h1 { font-size: 3.3rem; font-weight: 700; letter-spacing: -0.04em; }
+body.notion-blog .tagline { font-size: 1.05rem; }
+
+body.notion-blog .blog-list { border-top: 2px solid var(--heading); }
+body.notion-blog .blog-post { border-radius: 0; }
+body.notion-blog .blog-post h2 a::after { border-radius: 0; }
+body.notion-blog .blog-post:hover { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+body.notion-blog .blog-post h2 { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.025em; }
+body.notion-blog .blog-post:hover h2 a { color: var(--accent); text-decoration: none; }
+
+/* Mono metadata */
+body.notion-blog .post-meta-row,
+body.notion-blog .post-date,
+body.notion-blog .post-read,
+body.notion-blog .post-meta {
+    font-family: var(--notion-mono);
+    font-size: 0.76rem;
+    letter-spacing: -0.01em;
+}
+body.notion-blog .post-meta-row .post-date,
+body.notion-blog .post-meta time { color: var(--accent); font-weight: 600; }
+
+/* Mono #tag pills, color-coded Notion pastels */
+body.notion-blog .tag {
+    font-family: var(--notion-mono);
+    font-size: 0.7rem;
+    font-weight: 500;
+    border-radius: 3px;
+    letter-spacing: -0.01em;
+    background: #F1F1EF;
+    color: #5F5E5B;
+}
+body.notion-blog .tag::before { content: '#'; opacity: 0.55; margin-right: 1px; }
+body.notion-blog .blog-post:hover .tag { filter: saturate(1.15); }
+body.notion-blog .tag.t-sage     { background: #E7F3EC; color: #2B6B4A; }
+body.notion-blog .tag.t-sky      { background: #E6F2FA; color: #2A628F; }
+body.notion-blog .tag.t-lavender { background: #F1ECF9; color: #6940A5; }
+body.notion-blog .tag.t-amber    { background: #FBF1DC; color: #8A5A12; }
+body.notion-blog .tag.t-blush    { background: #FCECEE; color: #A23B52; }
+body.notion-blog .tag.t-gray     { background: #F1F1EF; color: #5F5E5B; }
+
+/* Post header */
+body.notion-blog .back-link { font-family: var(--notion-mono); font-size: 0.8rem; color: var(--accent); }
+body.notion-blog .back-link:hover { background: var(--accent-soft); color: var(--accent); }
+body.notion-blog .post-header h1 { font-size: 2.9rem; font-weight: 700; letter-spacing: -0.04em; line-height: 1.08; }
+body.notion-blog .post-header { border-bottom: 2px solid var(--heading); }
+
+/* Post content */
+body.notion-blog .post-content h2 { font-size: 1.85rem; font-weight: 700; letter-spacing: -0.03em; }
+body.notion-blog .post-content h3 { font-size: 1.35rem; font-weight: 600; letter-spacing: -0.02em; }
+body.notion-blog .post-content a { text-decoration-color: rgba(59, 91, 219, 0.5); text-decoration-thickness: 1.5px; }
+body.notion-blog .post-content a:hover { color: var(--accent); text-decoration-color: var(--accent); }
+body.notion-blog .post-content > p[style*="italic"] a { text-decoration-color: var(--border-strong) !important; }
+body.notion-blog .post-content > p[style*="italic"] a:hover { color: var(--accent) !important; }
+
+body.notion-blog .post-content pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; }
+body.notion-blog .post-content figure img,
+body.notion-blog .image-row img { border-radius: 4px; }
+
+/* Contents box */
+body.notion-blog .distill-toc { background: var(--accent-soft); border-radius: 8px; border-left: 3px solid var(--accent); }
+body.notion-blog .post-content .distill-toc h2 { font-family: var(--notion-mono); color: var(--accent); letter-spacing: 0.06em; }
+body.notion-blog .distill-toc li::marker { font-family: var(--notion-mono); color: var(--accent); }
+
+/* Notes, citations */
+body.notion-blog .sidenote-ref::after {
+    font-family: var(--notion-mono);
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: 4px;
+    padding: 0 4px;
+    font-size: 0.62em;
+    margin-left: 2px;
+}
+body.notion-blog .sidenote::before { font-family: var(--notion-mono); color: var(--accent); }
+body.notion-blog .citation-ref { font-family: var(--notion-mono); color: var(--accent); }
+body.notion-blog .post-content blockquote { border-left-color: var(--accent); }
+body.notion-blog .info-box { background: var(--accent-soft); border-radius: 8px; }
+body.notion-blog .info-box strong:first-child { color: var(--accent); }
+
+/* Inline margin-note callouts (below 1280px) */
+@media (max-width: 1279px) {
+    body.notion-blog .sidenote,
+    body.notion-blog .marginnote {
+        background: var(--accent-soft);
+        border-radius: 8px;
+    }
+}
+
+@media (max-width: 600px) {
+    body.notion-blog .container > header h1 { font-size: 2.6rem; }
+    body.notion-blog .post-header h1 { font-size: 2.05rem; letter-spacing: -0.03em; }
+    body.notion-blog .blog-post h2 { font-size: 1.25rem; }
+    body.notion-blog .post-content h2 { font-size: 1.5rem; }
+}
+
+/* Dark mode */
+@media (prefers-color-scheme: dark) {
+    body.notion-blog {
+        --bg: #191919;
+        --surface: #22242B;
+        --surface-hover: #262933;
+        --text: #D4D4D4;
+        --heading: #F0EFED;
+        --text-muted: #A0A4B3;
+        --text-faint: #8E93A6;
+        --border: #2E3038;
+        --border-strong: #3E414C;
+        --accent: #91A7FF;
+        --accent-soft: #1E2440;
+        --accent-soft-hover: #252C4F;
+        --code-bg: #202228;
+        --inline-code: #A5B8FF;
+        --inline-code-bg: #1E2440;
+        --quote-bar: #748FFC;
+    }
+
+    body.notion-blog ::selection { background: rgba(116, 143, 252, 0.35); }
+    body.notion-blog .blog-list,
+    body.notion-blog .post-header { border-top-color: #E6E6E4; }
+    body.notion-blog .post-header { border-bottom-color: #E6E6E4; }
+
+    body.notion-blog .tag,
+    body.notion-blog .tag.t-gray     { background: #2C2D33; color: #B9BCC8; }
+    body.notion-blog .tag.t-sage     { background: #1E3328; color: #8FD3AC; }
+    body.notion-blog .tag.t-sky      { background: #1B2E3D; color: #8CC4EE; }
+    body.notion-blog .tag.t-lavender { background: #2B2440; color: #C3AEF0; }
+    body.notion-blog .tag.t-amber    { background: #3A2F1B; color: #E8C27A; }
+    body.notion-blog .tag.t-blush    { background: #3B2229; color: #F0A3B3; }
+
+    body.notion-blog .post-content a { text-decoration-color: rgba(145, 167, 255, 0.55); }
+    body.notion-blog .post-content a:hover { color: var(--accent); text-decoration-color: var(--accent); }
+}
+
+/* ================================================================== */
+/* Notion block styles (from the MoE article page) + article components */
+/*                                                                      */
+/* Markup reference (all scoped to body.notion-blog .post-content):      */
+/*   Headings                                                           */
+/*     <h2>  Part / top-level section (Notion Heading 1, "##")          */
+/*     <h3>  numbered subsection, e.g. "1.1 ..." (Notion Heading 2)      */
+/*     <h4>  sub-subsection, e.g. "DeepSeekMoE vs GShard" (Heading 3)    */
+/*     <h5>, <h6>  further nested subsection levels (supported)          */
+/*     .heading-accent  optional: cobalt heading text                    */
+/*     .heading-rule    optional: thin rule under an h2                  */
+/*   Divider        <hr>  (Notion divider)                               */
+/*   Toggle         <details class="toggle"><summary>Title</summary>     */
+/*                    <div class="toggle-body">...</div></details>       */
+/*                  .toggle-subhead  bold label inside a toggle body     */
+/*   Callout        <aside class="callout callout-gray">                 */
+/*                    <div class="callout-icon">⏱️</div>                  */
+/*                    <div class="callout-body"><p>...</p></div></aside> */
+/*                  colors: callout-gray (default), -yellow, -blue,      */
+/*                  -personal (author's voice note, cobalt accent bar)   */
+/*   Math (KaTeX)   <span class="math-inline">\\( ... \\)</span>           */
+/*                  <div class="math-display">$$ ... $$</div>             */
+/*   Hero image     <figure class="post-hero"><img></figure>             */
+/*   Animation      <figure class="figure-anim"> for GIFs                */
+/*   TOC sub-items  <li class="toc-sub"> inside .distill-toc             */
+/* ================================================================== */
+
+/* Heading 3 / sub-subsection */
+body.notion-blog .post-content h4 {
+    font-family: var(--display);
+    font-size: 1.125rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.4;
+    color: var(--heading);
+    margin-top: 1.9rem;
+    margin-bottom: 0.45rem;
+    scroll-margin-top: 1.5rem;
+}
+body.notion-blog .post-content h4::before {
+    content: '';
+    display: inline-block;
+    width: 0.55rem;
+    height: 0.55rem;
+    margin-right: 0.5rem;
+    border-radius: 2px;
+    background: var(--accent);
+    vertical-align: 0.08em;
+}
+
+/* Deeper subsection levels */
+body.notion-blog .post-content h5,
+body.notion-blog .post-content h6 {
+    font-family: var(--display);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--heading);
+    margin-top: 1.6rem;
+    margin-bottom: 0.4rem;
+}
+body.notion-blog .post-content h6 {
+    font-family: var(--notion-mono);
+    font-size: 0.85rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+/* Optional heading variants */
+body.notion-blog .post-content .heading-accent { color: var(--accent); }
+body.notion-blog .post-content h2.heading-rule {
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid var(--border);
+}
+
+/* Part headings (h2): accent tick above, like a section marker */
+body.notion-blog .post-content > h2::before {
+    content: '';
+    display: block;
+    width: 2rem;
+    height: 3px;
+    margin-bottom: 0.7rem;
+    border-radius: 2px;
+    background: var(--accent);
+}
+body.notion-blog .post-content > h2 { clear: both; }
+
+/* Numbered subsections (h3) */
+body.notion-blog .post-content h3 { clear: both; }
+
+/* Divider */
+body.notion-blog .post-content hr {
+    border-top: 1px solid var(--border-strong) !important;
+    margin: 2.75rem 0 0.5rem !important;
+}
+body.notion-blog .post-content hr + h2 { margin-top: 2rem; }
+
+/* Nested lists */
+body.notion-blog .post-content li > ul,
+body.notion-blog .post-content li > ol {
+    margin-top: 0.35rem;
+    margin-bottom: 0.35rem;
+}
+body.notion-blog .post-content ul ul { list-style-type: circle; }
+body.notion-blog .post-content ul ul ul { list-style-type: square; }
+body.notion-blog .post-content ol ol { list-style-type: lower-alpha; }
+
+/* Toggle (Notion toggle block) */
+body.notion-blog .post-content details.toggle {
+    margin: 1rem 0 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    clear: both;
+    transition: border-color 0.15s ease;
+}
+body.notion-blog .post-content details.toggle:hover { border-color: var(--border-strong); }
+body.notion-blog .post-content details.toggle > summary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    cursor: pointer;
+    list-style: none;
+    padding: 0.7rem 1rem;
+    border-radius: 8px;
+    font-family: var(--display);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--heading);
+}
+body.notion-blog .post-content details.toggle > summary::-webkit-details-marker { display: none; }
+body.notion-blog .post-content details.toggle > summary::before {
+    content: '';
+    flex: 0 0 auto;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-right: 2px solid var(--accent);
+    border-bottom: 2px solid var(--accent);
+    transform: rotate(-45deg) translateY(-1px);
+    transition: transform 0.15s ease;
+    position: relative;
+    top: -0.1em;
+}
+body.notion-blog .post-content details.toggle[open] > summary::before {
+    transform: rotate(45deg) translate(-1px, -1px);
+}
+body.notion-blog .post-content details.toggle > summary:hover { background: var(--surface-hover); }
+body.notion-blog .post-content details.toggle > summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+body.notion-blog .post-content details.toggle[open] > summary {
+    border-bottom: 1px solid var(--border);
+    border-radius: 8px 8px 0 0;
+}
+body.notion-blog .post-content details.toggle > summary strong { font-weight: 600; }
+body.notion-blog .post-content .toggle-body {
+    padding: 0.9rem 1rem 0.2rem 2rem;
+    font-size: 0.975rem;
+    color: var(--text);
+}
+body.notion-blog .post-content .toggle-body > :last-child { margin-bottom: 1rem; }
+body.notion-blog .post-content .toggle-body pre { font-size: 0.8rem; }
+body.notion-blog .post-content .toggle-subhead {
+    font-family: var(--display);
+    font-weight: 600;
+    color: var(--heading);
+    margin-top: 1.25rem;
+    margin-bottom: 0.5rem;
+    padding-top: 0.9rem;
+    border-top: 1px dashed var(--border-strong);
+}
+
+/* Callouts */
+body.notion-blog .post-content .callout {
+    display: flex;
+    gap: 0.8rem;
+    align-items: flex-start;
+    margin: 1.5rem 0;
+    padding: 0.95rem 1.1rem;
+    border-radius: 8px;
+    background: var(--surface);
+    clear: both;
+}
+body.notion-blog .post-content .callout-icon {
+    flex: 0 0 auto;
+    font-size: 1.15rem;
+    line-height: 1.6;
+}
+body.notion-blog .post-content .callout-body { flex: 1 1 auto; min-width: 0; }
+body.notion-blog .post-content .callout-body > :last-child { margin-bottom: 0; }
+body.notion-blog .post-content .callout-body p { margin-bottom: 0.6rem; }
+body.notion-blog .post-content .callout-gray { background: var(--surface); }
+body.notion-blog .post-content .callout-yellow { background: #FBF3DB; }
+body.notion-blog .post-content .callout-blue { background: var(--accent-soft); }
+
+/* Personal blurb: the author's own voice */
+body.notion-blog .post-content .callout-personal {
+    background: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    padding: 0.95rem 1.2rem;
+}
+body.notion-blog .post-content .callout-personal .callout-body p {
+    color: var(--heading);
+}
+
+/* Math */
+body.notion-blog .math-display {
+    margin: 1.25rem 0 1.5rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.15rem 0;
+    clear: both;
+}
+body.notion-blog .katex { font-size: 1.06em; color: inherit; }
+body.notion-blog .math-display .katex-display { margin: 0.4rem 0; }
+body.notion-blog .katex-display > .katex { font-size: 1.12em; }
+body.notion-blog figcaption .katex { font-size: 1em; }
+
+/* Hero header image */
+body.notion-blog .post-hero {
+    margin: 0 0 2.25rem;
+    max-width: var(--read);
+    margin-left: auto;
+    margin-right: auto;
+}
+body.notion-blog .post-hero img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+}
+
+/* Figures and animations */
+body.notion-blog .post-content figure img { height: auto; }
+body.notion-blog .post-content figcaption strong { font-weight: 600; color: var(--text-muted); }
+
+/* Contents: indented subsections */
+body.notion-blog .distill-toc li.toc-sub {
+    list-style: none;
+    margin-left: 0.4rem;
+    padding-left: 0.8rem;
+    border-left: 1px solid var(--border-strong);
+    font-size: 0.95em;
+}
+
+/* Wide tables scroll inside the column */
+body.notion-blog .post-content .table-scroll { overflow-x: auto; }
+
+@media (max-width: 600px) {
+    body.notion-blog .post-content h4 { font-size: 1.05rem; }
+    body.notion-blog .post-content .toggle-body { padding-left: 1rem; padding-right: 0.85rem; }
+    body.notion-blog .post-content details.toggle > summary { padding: 0.65rem 0.85rem; font-size: 0.95rem; }
+    body.notion-blog .post-content .callout { padding: 0.85rem 0.9rem; gap: 0.6rem; }
+    body.notion-blog .katex-display > .katex { font-size: 1em; }
+    body.notion-blog .post-hero { margin-bottom: 1.75rem; }
+}
+
+@media (prefers-color-scheme: dark) {
+    body.notion-blog .post-content .callout-yellow { background: #3A3320; }
+    body.notion-blog .post-content details.toggle { background: transparent; }
+    body.notion-blog .post-content details.toggle > summary:hover { background: var(--surface-hover); }
+}
+
+/* Nested contents list: subsections numbered under their part */
+body.notion-blog .distill-toc ol.toc-sublist {
+    list-style: none;
+    margin: 0.2rem 0 0.4rem 0.2rem;
+    padding-left: 0.9rem;
+    border-left: 1px solid var(--border-strong);
+}
+body.notion-blog .distill-toc ol.toc-sublist li { font-size: 0.95em; }

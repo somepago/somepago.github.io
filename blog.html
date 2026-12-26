@@ -19,11 +19,26 @@
         </nav>
 
         <header>
+            <p class="lab-kicker">Research notes</p>
             <h1>Blog</h1>
             <p class="tagline">Long form content,my own research notes, and thoughts on vision & ML ·</p>
         </header>
 
         <main class="blog-list">
+
+            <article class="blog-post">
+                <div class="post-meta-row"><span class="post-date">Dec 2026</span><span class="dot">&middot;</span><span class="post-read">16 min read</span></div>
+                <h2><a href="posts/mixture-of-experts-in-practice/">Mixture of Experts in Practice</a></h2>
+                <p class="post-excerpt">
+                    Notes on how Mixture of Experts models actually work: DeepSeek-V3's sparse and shared experts, sigmoid routing and top-K selection, auxiliary-loss-free load balancing, why MoEs bottleneck on memory and cables, and how LatentMoE and other post-V3 designs are diverging.
+                </p>
+                <div class="post-tags">
+                    <span class="tag t-lavender">mixture of experts</span>
+                    <span class="tag t-sky">pretraining</span>
+                    <span class="tag t-sage">LLMs</span>
+                    <span class="tag t-amber">systems</span>
+                </div>
+            </article>
 
             <article class="blog-post">
                 <div class="post-meta-row"><span class="post-date">Mar 2026</span></div>
@@ -32,10 +47,10 @@
                     A series exploring emergent capabilities hidden inside VL-conditioned single-stream diffusion transformers. No fine-tuning, no additional training &mdash; just scaffolding: architectural hacking and careful probing of what these models already know.
                 </p>
                 <div class="post-tags">
-                    <span class="tag">diffusion</span>
-                    <span class="tag">image-to-image</span>
-                    <span class="tag">emergent behavior</span>
-                    <span class="tag">series</span>
+                    <span class="tag t-sage">diffusion</span>
+                    <span class="tag t-sky">image-to-image</span>
+                    <span class="tag t-lavender">emergent behavior</span>
+                    <span class="tag t-amber">series</span>
                 </div>
             </article>
 
@@ -46,10 +61,10 @@
                     Vision-only token dropout solves mode collapse in spliced I2I generation. Along the way: hunting attention sinks, discovering which conditioning tokens are load-bearing, and two orthogonal knobs for controlling diversity.
                 </p>
                 <div class="post-tags">
-                    <span class="tag">diffusion</span>
-                    <span class="tag">image-to-image</span>
-                    <span class="tag">token dropout</span>
-                    <span class="tag">attention sinks</span>
+                    <span class="tag t-sage">diffusion</span>
+                    <span class="tag t-sky">image-to-image</span>
+                    <span class="tag t-amber">token dropout</span>
+                    <span class="tag t-blush">attention sinks</span>
                 </div>
             </article>
 
@@ -60,9 +75,9 @@
                     Z-Image Base and Turbo are text-to-image models, but they're secretly image-to-image models too. A simple architectural splice unlocks zero-shot image variations with no training.
                 </p>
                 <div class="post-tags">
-                    <span class="tag">diffusion</span>
-                    <span class="tag">image-to-image</span>
-                    <span class="tag">emergent behavior</span>
+                    <span class="tag t-sage">diffusion</span>
+                    <span class="tag t-sky">image-to-image</span>
+                    <span class="tag t-lavender">emergent behavior</span>
                 </div>
             </article>
 
@@ -74,8 +89,8 @@
                     and other formatting options.
                 </p>
                 <div class="post-tags">
-                    <span class="tag">sample</span>
-                    <span class="tag">template</span>
+                    <span class="tag t-gray">sample</span>
+                    <span class="tag t-gray">template</span>
                 </div>
             </article>
 
