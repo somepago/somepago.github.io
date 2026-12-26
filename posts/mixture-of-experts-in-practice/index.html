@@ -40,9 +40,7 @@
             </figure>
 
             <div class="post-content">
-<aside class="callout callout-personal">
-<div class="callout-body"><p>MoEs are everywhere these days! You can barely hear about a new model on X without it being an MoE, yet most of us only know the concept in a pretty hand-wavy way. So I decided to put together a set of notes on how they actually work. My hope is that this post gives you a concrete feel for what an MoE is, its key moving parts, and the practical tradeoffs and advantages of using one.</p></div>
-</aside>
+<p>MoEs are everywhere these days! You can barely hear about a new model on X without it being an MoE, yet most of us only know the concept in a pretty hand-wavy way. So I decided to put together a set of notes on how they actually work. My hope is that this post gives you a concrete feel for what an MoE is, its key moving parts, and the practical tradeoffs and advantages of using one.</p>
 <p>Dense transformers tie model capacity directly to compute per token: doubling FFN parameters doubles FLOPs and decode weight-load traffic. Mixture of Experts (MoE) gets around that by replacing each dense FFN with <span class="math-inline">\(N\)</span> smaller experts and routing every token to only <span class="math-inline">\(K \ll N\)</span> of them, so total capacity scales with <span class="math-inline">\(N\)</span> while FLOPs scale with <span class="math-inline">\(K\)</span>.</p>
 <figure>
 <img src="fig0_dense_vs_basic_moe.png" alt="Fig. 1" loading="lazy" decoding="async">
@@ -273,9 +271,7 @@ class DeepSeekV3MoELayer(nn.Module):
 </code></pre>
 </div>
 </details>
-<aside class="callout callout-personal">
-<div class="callout-body"><p>Tbh, some of these tricks (like tuning a manual bias step <span class="math-inline">\(\gamma\)</span> or multiplying by <code>routed_scaling_factor = 2.5</code>) feel a bit hacky, but they are ubiquitous now and clearly work well in the large-model regime. Everyone still ends up having to tune their own constants, though!</p></div>
-</aside>
+<p>Tbh, some of these tricks (like tuning a manual bias step <span class="math-inline">\(\gamma\)</span> or multiplying by <code>routed_scaling_factor = 2.5</code>) feel a bit hacky, but they are ubiquitous now and clearly work well in the large-model regime. Everyone still ends up having to tune their own constants, though!</p>
 <h3 id="1-5-systems-reality-check-why-moes-bottleneck-on-memory-and-cables">1.5 Systems reality check: why MoEs bottleneck on memory and cables</h3>
 <p>During decode, MoEs stall on GPU memory bandwidth (HBM); during large-batch training, they stall on cross-GPU cables (NVLink/InfiniBand) moving tokens out (dispatch) and back (combine).</p>
 <details class="toggle">
@@ -579,9 +575,7 @@ $$</div>
 <li>Balancing scope: DeepSeek-V3/V4 use step-level bias updates (V4 cosine-decays <span class="math-inline">\(\gamma\)</span> to 0), while Qwen3-235B uses global-batch balancing (arXiv:2501.11873) so domain micro-batches can specialize.</li>
 <li>Early layers: dense prefixes shrank from 3 (V3, GLM-5, Beam) to 2 (Inkling), 1 (Kimi K2/K3), or 0 (Qwen3, MAI Base 2, and DeepSeek-V4's hash-routed L0 to L2).</li>
 </ol>
-<aside class="callout callout-personal">
-<div class="callout-body"><p>I'm still not sure whether standard MoE or LatentMoE is strictly better right now. LatentMoE looks clearly optimized for very large-scale training and serving, but is it actually optimal if you aren't training a 1T+ model? The older design might still win at smaller scales. Once again, you have to figure this out yourself for your own model size and data!</p></div>
-</aside>
+<p>I'm still not sure whether standard MoE or LatentMoE is strictly better right now. LatentMoE looks clearly optimized for very large-scale training and serving, but is it actually optimal if you aren't training a 1T+ model? The older design might still win at smaller scales. Once again, you have to figure this out yourself for your own model size and data!</p>
 <h3 id="2-3-open-problems-what-still-breaks">2.3 Open problems: what still breaks</h3>
 <ul>
 <li>Router instability: extreme sparsity over tens of trillions of tokens still triggers spikes. z-loss, MuonClip, and activation grad clipping help, but how they interact with AdamW or Muon is still open.</li>
@@ -590,9 +584,7 @@ $$</div>
 <li>FP4 sensitivity in rare experts: at <span class="math-inline">\(N/K \ge 32\)</span>, rarely hit experts see fewer calibration tokens and more quantization outliers.</li>
 </ul>
 <p>Sparse scaling works reliably now, so the open questions have shifted from whether routing converges to how we choose latent width (<span class="math-inline">\(\ell\)</span>), balancing scope, and execution schedule to match real HBM and interconnect rooflines.</p>
-<aside class="callout callout-personal">
-<div class="callout-body"><p>Overall, I think MoEs are super exciting, though I was surprised how little deep research there is on <em>why</em> they work so well (they didn't become the default design for no reason, so they're clearly hitting something pretty optimal!). It would be great to understand their underlying properties better. My working hypothesis is that total parameters set the dimensionality of the hypothesis space, while active parameters select a specialized subnetwork inside it, which makes the effective space much richer than a dense model of the same FLOPs. At the same time, sparsity and routing hyperparameters are still tightly coupled to the specific problem and scale you're working on, so you really have to run the ablations yourself!</p></div>
-</aside>
+<p>Overall, I think MoEs are super exciting, though I was surprised how little deep research there is on <em>why</em> they work so well (they didn't become the default design for no reason, so they're clearly hitting something pretty optimal!). It would be great to understand their underlying properties better. My working hypothesis is that total parameters set the dimensionality of the hypothesis space, while active parameters select a specialized subnetwork inside it, which makes the effective space much richer than a dense model of the same FLOPs. At the same time, sparsity and routing hyperparameters are still tightly coupled to the specific problem and scale you're working on, so you really have to run the ablations yourself!</p>
             </div>
         </article>
 
