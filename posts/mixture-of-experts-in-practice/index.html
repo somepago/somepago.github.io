@@ -25,7 +25,7 @@
                 <a href="../../blog.html" class="back-link">&larr; back to blog</a>
                 <h1>Mixture of Experts in Practice</h1>
                 <div class="post-meta">
-                    <time>December 2026</time> &middot; 16 min read
+                    <time>December 2026</time> &middot; 21 min read
                 </div>
                 <div class="post-tags">
                     <span class="tag t-lavender">mixture of experts</span>
@@ -41,16 +41,18 @@
 
             <div class="post-content">
 <p>MoEs are everywhere these days! You can barely hear about a new model on X without it being an MoE, yet most of us only know the concept in a pretty hand-wavy way. So I decided to put together a set of notes on how they actually work. My hope is that this post gives you a concrete feel for what an MoE is, its key moving parts, and the practical tradeoffs and advantages of using one.</p>
-<p>Dense transformers tie model capacity directly to compute per token: doubling FFN parameters doubles FLOPs and decode weight-load traffic. Mixture of Experts (MoE) gets around that by replacing each dense FFN with <span class="math-inline">\(N\)</span> smaller experts and routing every token to only <span class="math-inline">\(K \ll N\)</span> of them, so total capacity scales with <span class="math-inline">\(N\)</span> while FLOPs scale with <span class="math-inline">\(K\)</span>.</p>
+<p>A standard Transformer is mostly made of two kinds of layers: attention layers and feed-forward (FFN) layers. In most models, the FFN layers hold the bulk of the weights and eat up most of the compute.</p>
+<p>In a normal dense Transformer, every token passes through the entire FFN. So if you want more capacity, you make the FFN bigger, and every single token immediately gets more expensive to train and decode.</p>
+<p>Mixture of Experts (MoE) breaks that link. Instead of one huge FFN, each layer stores a pool of smaller FFNs called experts. A lightweight router picks just a few of them for each token. That lets the model store way more parameters overall while only running the few experts it actually needs for a given token.</p>
 <figure>
 <img src="fig0_dense_vs_basic_moe.png" alt="Fig. 1" loading="lazy" decoding="async">
 <figcaption>Fig. 1: A dense FFN layer runs one large FFN on every token. A basic MoE layer sends the same token through a router, activates only the top-K experts (2 of 5 here), and combines them with a weighted sum. Shared experts and balancing tricks are left out on purpose.</figcaption>
 </figure>
-<p>The FFN matmuls are rarely the hard part. Most frontier MoE choices from 2024 through 2026 come down to how tokens score experts and how many of them fire, how we keep load balanced without hurting next-token loss, how tokens and expert weights move across GPUs and HBM, and how far we can push <span class="math-inline">\(N / K\)</span> before systems overhead or instability eats the FLOP savings.</p>
+<p>Once you see that picture, the FFN math itself is pretty simple. The tricky part is everything wrapped around it. Over the last couple of years, most frontier MoE design choices have come down to four questions. How do tokens pick their experts? How do we stop a few experts from getting overloaded? How fast can we move tokens and weights across GPUs? And how sparse can we go before hardware overhead eats the savings?</p>
 <nav class="distill-toc">
 <h2>Contents</h2>
 <ol>
-<li><a href="#part-1-anatomy-of-a-modern-moe-deepseek-v3-as-the-base">Part 1: Anatomy of a modern MoE (DeepSeek-V3 as the base)</a>
+<li><a href="#part-1-anatomy-of-a-modern-moe-deepseek-v3-as-the-running-example">Part 1: Anatomy of a modern MoE (DeepSeek-V3 as the running example)</a>
 <ol class="toc-sublist">
 <li><a href="#1-1-replacing-the-dense-ffn-with-sparse-experts">1.1 Replacing the dense FFN with sparse experts</a></li>
 <li><a href="#1-2-the-router-sigmoid-affinity-top-k-selection-and-normalization">1.2 The router: sigmoid affinity, top-K selection, and normalization</a></li>
@@ -67,29 +69,34 @@
 </ol>
 </nav>
 <hr>
-<h2 id="part-1-anatomy-of-a-modern-moe-deepseek-v3-as-the-base">Part 1: Anatomy of a modern MoE (DeepSeek-V3 as the base)</h2>
+<h2 id="part-1-anatomy-of-a-modern-moe-deepseek-v3-as-the-running-example">Part 1: Anatomy of a modern MoE (DeepSeek-V3 as the running example)</h2>
+<p>To keep things concrete, we will stick with one real model for all of Part 1: <strong>DeepSeek-V3</strong>. Every section below zooms into that exact same layer (61 total layers, hidden size <span class="math-inline">\(d = 7168\)</span>, 671B total parameters, 37B active per token).</p>
 <h3 id="1-1-replacing-the-dense-ffn-with-sparse-experts">1.1 Replacing the dense FFN with sparse experts</h3>
-<p>DeepSeek-V3 has 61 transformer layers, hidden size <span class="math-inline">\(d = 7168\)</span>, and 671B total / 37B active parameters. Layers 1 to 3 stay dense to avoid noisy routing while token representations are still low-level; the paper gives no ablation for why the cutoff is 3.</p>
+<p>In DeepSeek-V3, the first three layers stay dense. The usual intuition is that early token representations are still noisy and low-level, so routing them aggressively is risky. The paper does not ablate why the cutoff is specifically 3 layers, though.</p>
 <details class="toggle">
 <summary><strong>Deep dive: early dense layers across frontier models</strong></summary>
 <div class="toggle-body">
-<p>Later models pushed this cutoff down: Inkling keeps 2 dense layers, Kimi K2 and K3 keep 1, Qwen3-235B-A22B and MAI Base 2 keep 0 (MoE in every layer), and <strong>DeepSeek-V4</strong> replaces layers 0 to 2 with hash-routed MoE layers (fixed lookup instead of a learned router).</p>
+<p>Later models pushed this cutoff down: Inkling keeps 2 dense layers, Kimi K2 and K3 keep 1, and Qwen3-235B-A22B and MAI Base 2 keep 0 (MoE in every layer). <strong>DeepSeek-V4</strong> replaces layers 0 to 2 with hash-routed MoE layers, which use a fixed lookup instead of a learned router.</p>
 </div>
 </details>
-<p>Layers 4 to 61 (58 layers) use a DeepSeekMoE block with <span class="math-inline">\(N_s = 1\)</span> shared expert, <span class="math-inline">\(N_r = 256\)</span> routed experts (<span class="math-inline">\(K_r = 8\)</span> active), and SwiGLU intermediate width <span class="math-inline">\(d_{\mathrm{ff}} = 2048\)</span>. One SwiGLU expert (gate, up, and down projections) costs:</p>
+<p>Layers 4 through 61 (58 layers) replace the dense FFN with a sparse MoE block. Each of these layers stores <strong>256 routed experts</strong> plus <strong>1 shared expert</strong> that runs for every token. When a token arrives, the router picks <strong>8</strong> of the 256 routed experts to run alongside that 1 shared expert.</p>
+<p>Each expert is a standard SwiGLU FFN. Unlike an older two-layer MLP, a SwiGLU block has <strong>three</strong> weight matrices: a gate projection, an up projection, and a down projection. In DeepSeek-V3, the token hidden size is <span class="math-inline">\(7168\)</span> and each expert's inner width is <span class="math-inline">\(2048\)</span>, so each of those three matrices has <span class="math-inline">\(7168 \times 2048\)</span> parameters. That gives the size of a single expert:</p>
 <div class="math-display">$$
-P_{\text{expert}} = 3 \times 7168 \times 2048 = 44{,}040{,}192 \approx 44.04\text{M parameters.}
+P_{\text{expert}} = 3 \times 7168 \times 2048 \approx 44\text{M parameters}
 $$</div>
-<p>Each MoE layer stores 11.32B FFN weights and activates 396.36M per token (<strong>3.5%</strong>). Across 58 MoE layers, routed experts hold 653.9B of the 671B total parameters (<span class="math-inline">\(N_r / K_r = 32\times\)</span> sparsity), keeping compute close to a 37B dense model.</p>
+<p>One expert is fairly small on its own. What makes the layer huge is stacking 256 of them side by side. Multiply 256 experts by about 44M parameters each, and a single MoE layer stores roughly <strong>11.3B</strong> FFN weights (including the 1 shared expert).</p>
+<p>Yet any individual token only runs 9 experts total: 8 routed plus 1 shared. That is just <strong>3.5%</strong> of the layer's FFN weights. Repeat that across all 58 MoE layers, and DeepSeek-V3 can hold 671B total parameters while spending roughly the compute of a 37B dense model per token.</p>
 <details class="toggle">
-<summary><strong>Arithmetic check: per-layer and 58-layer totals</strong></summary>
+<summary><strong>Arithmetic check: exact per-layer and 58-layer totals for DeepSeek-V3</strong></summary>
 <div class="toggle-body">
 <ul>
-<li><strong>Routed weights per layer:</strong> <span class="math-inline">\(256 \times 44.04\text{M} = 11.274\text{B}\)</span> parameters.</li>
-<li><strong>Shared expert per layer:</strong> <span class="math-inline">\(1 \times 44.04\text{M} = 44.04\text{M}\)</span> parameters.</li>
-<li><strong>Total FFN weights per layer:</strong> <span class="math-inline">\(11.32\text{B}\)</span> parameters.</li>
-<li><strong>Active FFN weights per token:</strong> <span class="math-inline">\((8 + 1) \times 44.04\text{M} = 396.36\text{M}\)</span> parameters (<strong>3.5%</strong>).</li>
-<li><strong>All 58 MoE layers:</strong> <span class="math-inline">\(58 \times 11.274\text{B} = 653.9\text{B}\)</span> routed weights; <span class="math-inline">\(58 \times 396.36\text{M} = 22.99\text{B}\)</span> active FFN parameters per token.</li>
+<li><strong>One SwiGLU expert:</strong> <span class="math-inline">\(3 \times 7168 \times 2048 = 44{,}040{,}192 \approx 44.04\text{M}\)</span> parameters.</li>
+<li><strong>Routed weights per layer (256 experts):</strong> <span class="math-inline">\(256 \times 44.04\text{M} = 11.274\text{B}\)</span> parameters.</li>
+<li><strong>Shared expert per layer (1 expert):</strong> <span class="math-inline">\(44.04\text{M}\)</span> parameters.</li>
+<li><strong>Total FFN weights per layer:</strong> <span class="math-inline">\(11.274\text{B} + 0.044\text{B} \approx 11.32\text{B}\)</span> parameters.</li>
+<li><strong>Active FFN weights per token (8 routed + 1 shared):</strong> <span class="math-inline">\(9 \times 44.04\text{M} = 396.36\text{M}\)</span> parameters (<span class="math-inline">\(9 / 257 \approx 3.5\%\)</span>).</li>
+<li><strong>All 58 MoE layers:</strong> <span class="math-inline">\(58 \times 11.274\text{B} = 653.9\text{B}\)</span> routed weights stored; <span class="math-inline">\(58 \times 396.36\text{M} = 22.99\text{B}\)</span> active FFN parameters per token (with attention, embeddings, and the 3 dense layers making up the rest of the 671B total / 37B active).</li>
+<li><strong>Routed sparsity ratio:</strong> <span class="math-inline">\(256 / 8 = 32\times\)</span>.</li>
 </ul>
 </div>
 </details>
@@ -98,27 +105,40 @@ $$</div>
 <figcaption>Fig. 2: Inside one DeepSeek-V3 MoE layer (layers 4 to 61). Token <strong><span class="math-inline">\(\mathbf{u}_t \in \mathbb{R}^{7168}\)</span></strong> flows along Path 1 (residual skip), Path 2 (always-on shared expert), and Path 3 (router plus top-8 of 256 routed experts) before summing into <strong><span class="math-inline">\(\mathbf{h}'_t\)</span></strong>. Bias <strong><span class="math-inline">\(b_i\)</span></strong> affects only selection, never gating weights.</figcaption>
 </figure>
 <h3 id="1-2-the-router-sigmoid-affinity-top-k-selection-and-normalization">1.2 The router: sigmoid affinity, top-K selection, and normalization</h3>
-<p>For input <span class="math-inline">\(\mathbf{u}_t \in \mathbb{R}^{d}\)</span>, the paper defines per-expert centroid vectors <span class="math-inline">\(\mathbf{e}_i \in \mathbb{R}^d\)</span>, which stack into one bias-free linear layer <span class="math-inline">\(W_{\text{gate}} \in \mathbb{R}^{N_r \times d}\)</span> (<code>nn.Linear(d, n_routed, bias=False)</code>). Matching Fig. 2, the layer computes:</p>
+<p>Sticking with that exact same DeepSeek-V3 layer, we now have 256 routed experts sitting in memory. So how does a token actually decide which 8 to turn on?</p>
+<p>Each routed expert gets a learned vector of size 7168. Scoring all 256 experts for an incoming token <span class="math-inline">\(\mathbf{u}_t\)</span> is just a dot product against every expert vector, which in PyTorch is a single bias-free linear layer (<code>nn.Linear(7168, 256, bias=False)</code>).</p>
+<p>The layer then combines three paths, matching Fig. 2:</p>
 <div class="math-display">$$
 \mathbf{h}'_t = \underbrace{\mathbf{u}_t}_{\text{Path 1: residual}} + \underbrace{\sum_{i=1}^{N_s} \operatorname{FFN}^{(s)}_i(\mathbf{u}_t)}_{\text{Path 2: shared expert}} + \underbrace{\gamma_{\text{scale}} \sum_{i=1}^{N_r} g_{i,t} \operatorname{FFN}^{(r)}_i(\mathbf{u}_t)}_{\text{Path 3: top-8 routed experts}}
 $$</div>
+<p>Here is how the router computes those gating weights <span class="math-inline">\(g_{i,t}\)</span> in three quick steps:</p>
+<ol>
+<li><strong>Score every expert independently with sigmoid</strong> (each <span class="math-inline">\(s_{i,t}\)</span> sits between 0 and 1):</li>
+</ol>
 <div class="math-display">$$
 s_{i,t} = \operatorname{Sigmoid}(\mathbf{u}_t^T \mathbf{e}_i)
 $$</div>
+<ol start="2">
+<li><strong>Pick the top-8 experts using a load-balancing bias </strong><strong><span class="math-inline">\(b_i\)</span></strong> (we will explain where <span class="math-inline">\(b_i\)</span> comes from in Section 1.4). The important detail is that the bias only affects <em>who wins</em> a slot. The saved value <span class="math-inline">\(g'_{i,t}\)</span> still uses the original unbiased score <span class="math-inline">\(s_{i,t}\)</span>:</li>
+</ol>
 <div class="math-display">$$
 g'_{i,t} = \begin{cases} s_{i,t}, &amp; s_{i,t} + b_i \in \operatorname{TopK}(\{s_{j,t} + b_j\}_{j=1}^{N_r}, K_r) \\ 0, &amp; \text{otherwise} \end{cases}
 $$</div>
+<ol start="3">
+<li><strong>Normalize the 8 winning scores so they sum to 1</strong>, then multiply the whole routed branch by a fixed scaling factor <span class="math-inline">\(\gamma_{\text{scale}} = 2.5\)</span>:</li>
+</ol>
 <div class="math-display">$$
 g_{i,t} = \frac{g'_{i,t}}{\sum_{j=1}^{N_r} g'_{j,t}}
 $$</div>
-<p>Two choices differ from earlier softmax routers (GShard, DeepSeek-V2). First, sigmoid scores each expert independently in <span class="math-inline">\((0, 1)\)</span>, so matching multiple fine-grained experts doesn't suppress their peers before top-K. Second, the selected scores are normalized after top-K and multiplied by <code>routed_scaling_factor = 2.5</code>. The paper doesn't ablate this; intuitively, it re-balances the averaged top-8 routed branch against the unscaled shared expert.</p>
+<p>Two things here are different from older MoE routers like GShard or DeepSeek-V2. First, those older routers used softmax, which forces experts to compete before top-K: boosting one expert pushes down the scores of all the others. Sigmoid scores each expert on its own, which feels more natural when a token genuinely fits several narrow experts at once.</p>
+<p>Second, normalizing the 8 winning scores makes the routed branch an average of 8 experts, while the shared expert enters unscaled at weight 1. Multiplying the routed branch by <code>routed_scaling_factor = 2.5</code> gives it more weight relative to the shared expert. DeepSeek-V3 does not ablate the exact value 2.5, though.</p>
 <details class="toggle">
 <summary><strong>Deep dive: routed_scaling_factor across frontier models</strong></summary>
 <div class="toggle-body">
 <p>In DeepSeek-V3, <code>routed_scaling_factor = 2.5</code> appears in <code>config.json</code> rather than the paper equations, with no published ablation. Intuitively, normalizing top-8 sigmoid scores to sum to 1 makes the routed branch a convex combination of 8 imperfectly aligned experts, whose norm is typically smaller than one full expert, while the shared expert enters at weight 1. Scaling by <code>2.5</code> restores relative weight to the routed branch. Across newer models: GLM-4.5, GLM-5, Reflection Beam, and DeepSeek-V4-Pro keep <code>2.5</code>, DeepSeek-V4-Flash uses <code>1.5</code>, and Kimi K3 (which has 2 shared experts) uses <code>1.0</code>.</p>
 </div>
 </details>
-<p>Anim. 1 traces a 4-expert Top-2 example where negative bias bumps out the highest-scoring expert (E1) during selection, yet final weights use only the unbiased raw affinities <span class="math-inline">\(s_i\)</span>.</p>
+<p>To make that bias-decoupling trick easy to picture, Anim. 1 zooms way down to a toy 4-expert, top-2 version of this exact DeepSeek-V3 router (same sigmoid scores, same unbiased weights, same <span class="math-inline">\(\times 2.5\)</span> factor).</p>
 <details class="toggle">
 <summary><strong>Worked example: 4-expert Top-2 toy router arithmetic</strong></summary>
 <div class="toggle-body">
@@ -132,28 +152,44 @@ $$</div>
 </details>
 <figure class="figure-anim">
 <img src="anim5_router_topk_pipeline.gif" alt="Anim. 1" loading="lazy" decoding="async">
-<figcaption>Anim. 1: Step-by-step 4-expert Top-2 toy router. Bias <strong><span class="math-inline">\(b_i\)</span></strong> chooses who runs (swapping E1 out for E3), while final gating weights always come from the unbiased sigmoid affinities <strong><span class="math-inline">\(s_i\)</span></strong>.</figcaption>
+<figcaption>Anim. 1: Toy 4-expert, top-2 slice of the DeepSeek-V3 router. Bias <strong><span class="math-inline">\(b_i\)</span></strong> chooses who runs (swapping E1 out for E3), while final gating weights always come from the unbiased sigmoid affinities <strong><span class="math-inline">\(s_i\)</span></strong>.</figcaption>
 </figure>
 <h3 id="1-3-fine-grained-and-shared-experts">1.3 Fine-grained and shared experts</h3>
-<p>DeepSeekMoE uses 256 narrow experts (<span class="math-inline">\(d_{\mathrm{ff}} = 2048\)</span>) with top-8 instead of 32 wide experts (<span class="math-inline">\(d_{\mathrm{ff}} = 16384\)</span>) with top-1, which gives more ways to combine experts and duplicates less knowledge (DeepSeekMoE, arXiv:2401.06066).</p>
-<h4 id="deepseekmoe-vs-gshard-style-moe">DeepSeekMoE vs GShard-style MoE</h4>
-<p>Holding total FFN parameters and active FLOPs fixed, a GShard-style coarse MoE with <span class="math-inline">\(N = 16\)</span> wide experts and <span class="math-inline">\(K = 2\)</span> active gives only <span class="math-inline">\(\binom{16}{2} = 120\)</span> combinations, and common syntax/world facts get duplicated across experts. DeepSeekMoE splits experts <span class="math-inline">\(4\times\)</span> narrower and adds 1 shared expert, giving <span class="math-inline">\(N_r = 60, K_r = 7\)</span> and <span class="math-inline">\(\binom{60}{7} = 3.86 \times 10^8\)</span> combinations. At DeepSeek-V3 scale (<span class="math-inline">\(N_r = 256, K_r = 8\)</span>), that reaches <span class="math-inline">\(\binom{256}{8} \approx 4.10 \times 10^{14}\)</span>.</p>
+<p>Still looking at that same DeepSeek-V3 layer, there is a natural design question: why split it into <strong>256 narrow experts</strong> (width 2048) and pick 8, instead of using a smaller set of big wide experts like earlier MoEs did?</p>
+<p>There are two ideas working together here, both borrowed from the earlier DeepSeekMoE paper (arXiv:2401.06066):</p>
+<ul>
+<li><strong>One always-on shared expert:</strong> every token relies on common stuff like grammar, punctuation, and basic syntax. Giving that work its own dedicated expert means the 256 routed experts do not have to learn duplicate copies of the same fundamentals.</li>
+<li><strong>Many narrow routed experts:</strong> chopping the same parameter budget into lots of small experts gives the router way more ways to mix and match them. Picking 8 experts out of 256 creates hundreds of trillions of possible combinations, instead of just a few dozen.</li>
+</ul>
+<p>Fig. 3 contrasts a coarse GShard-style layer (16 wide experts, top-2) against our running DeepSeek-V3 layer (256 narrow experts, top-8, plus 1 always-on shared expert). Splitting into many narrow experts turns a hundred possible combinations into hundreds of trillions, while isolating the shared expert keeps the routed ones specialized.</p>
+<details class="toggle">
+<summary><strong>Arithmetic check: how fast expert combinations explode</strong></summary>
+<div class="toggle-body">
+<ul>
+<li><strong>GShard-style toy baseline (16 wide, top-2):</strong> <span class="math-inline">\(\binom{16}{2} = 120\)</span> combinations.</li>
+<li><strong>DeepSeekMoE paper comparison (60 narrow, top-7):</strong> <span class="math-inline">\(\binom{60}{7} = 3.86 \times 10^8\)</span> combinations.</li>
+<li><strong>DeepSeek-V3 scale (256 narrow, top-8):</strong> <span class="math-inline">\(\binom{256}{8} \approx 4.10 \times 10^{14}\)</span> combinations.</li>
+</ul>
+</div>
+</details>
 <figure>
 <img src="fig2_gshard_vs_deepseekmoe.png" alt="Fig. 3" loading="lazy" decoding="async">
-<figcaption>Fig. 3: DeepSeekMoE vs GShard-style MoE at matched total parameters and active FLOPs. Isolating the shared expert frees routed experts to specialize while multiplying combinations. (Some frontier labs still drop the shared expert; see Section 2.2.)</figcaption>
+<figcaption>Fig. 3: Coarse GShard-style MoE (16 wide experts, top-2: 120 combinations) vs DeepSeek-V3's fine-grained MoE (256 narrow experts, top-8 + 1 shared: 4.10 × 10¹⁴ combinations). Isolating the shared expert frees routed experts to specialize while exploding routing flexibility. (Some frontier labs still drop the shared expert; see Section 2.2.)</figcaption>
 </figure>
 <h3 id="1-4-load-balancing-without-hurting-language-modeling-loss">1.4 Load balancing without hurting language modeling loss</h3>
-<p>Pure cross-entropy routing collapses onto a few early winners, stalling expert-parallel GPUs on stragglers. Classic GShard/Switch auxiliary losses try to fix this with <span class="math-inline">\(\mathcal{L}_{\mathrm{Bal}}\)</span>, but large auxiliary gradients pull tokens away from experts that minimize perplexity.</p>
-<p>DeepSeek-V3 uses <strong>auxiliary-loss-free load balancing</strong> (Wang et al., 2024):</p>
+<p>So now our DeepSeek-V3 layer has 256 narrow experts and a router picking 8 per token. If you train that with nothing but next-token loss, it breaks almost immediately. A few experts get picked slightly more often early on, improve faster, get picked even more, and collapse into a handful of overloaded winners.</p>
+<p>That wrecks hardware efficiency, because GPUs holding those popular experts become stragglers that make everyone else wait. Earlier models like GShard and Switch Transformer tried to fix this with an auxiliary load-balancing loss. The catch is that strong auxiliary gradients fight the actual next-token objective, pulling tokens away from the experts that would predict them best.</p>
+<p>DeepSeek-V3 sidesteps that tradeoff with <strong>auxiliary-loss-free load balancing</strong> (Wang et al., 2024). It uses the bias term <span class="math-inline">\(b_i\)</span> we already met in Section 1.2:</p>
 <ol>
-<li>Add a non-differentiable bias <span class="math-inline">\(b_i\)</span> <strong>only</strong> to selection: <span class="math-inline">\(\operatorname{TopK}(s_{i,t} + b_i, K_r)\)</span>.</li>
-<li>Compute gating weights <span class="math-inline">\(g_{i,t}\)</span> from the <strong>unbiased</strong> affinities <span class="math-inline">\(s_{i,t}\)</span>.</li>
-<li>After each step, update <span class="math-inline">\(b_i \leftarrow b_i - \gamma\)</span> for overloaded experts and <span class="math-inline">\(b_i \leftarrow b_i + \gamma\)</span> for underloaded ones.</li>
+<li>Add a non-differentiable bias <span class="math-inline">\(b_i\)</span> <strong>only</strong> when ranking experts for top-8: <span class="math-inline">\(\operatorname{TopK}(s_{i,t} + b_i, 8)\)</span>.</li>
+<li>Compute the actual gating weights <span class="math-inline">\(g_{i,t}\)</span> from the <strong>unbiased</strong> scores <span class="math-inline">\(s_{i,t}\)</span>.</li>
+<li>After each training step, nudge <span class="math-inline">\(b_i\)</span> down by <span class="math-inline">\(\gamma\)</span> for overloaded experts and up by <span class="math-inline">\(\gamma\)</span> for underloaded ones.</li>
 </ol>
+<p>Because <span class="math-inline">\(b_i\)</span> never enters the gradient path or the output weights, it shifts traffic smoothly without directly messing up the language modeling loss.</p>
 <aside class="callout callout-gray">
 <div class="callout-icon" aria-hidden="true">⏱️</div>
-<div class="callout-body" markdown="1">
-<p><strong>Why freeze bias updates at 14.3T tokens?</strong> In DeepSeek-V3's 14.8T run, <span class="math-inline">\(\gamma = 0.001\)</span> runs until 14.3T and freezes at <span class="math-inline">\(\gamma = 0\)</span> for the final 500B tokens. That boundary is the exact end of cosine LR decay (Sec. 4.2), preventing late router flips during cool-down. (DeepSeek-V4 later cosine-decays <span class="math-inline">\(\gamma\)</span> to 0.)</p>
+<div class="callout-body">
+<p><strong>Why freeze bias updates at 14.3T tokens?</strong> In DeepSeek-V3's 14.8T-token run, <span class="math-inline">\(\gamma = 0.001\)</span> runs until 14.3T tokens and then freezes at <span class="math-inline">\(\gamma = 0\)</span> for the final 500B tokens. That cutoff sits right at the end of cosine LR decay (Sec. 4.2 of the paper), preventing late router flips during cool-down. (DeepSeek-V4 later cosine-decays <span class="math-inline">\(\gamma\)</span> down to 0 instead.)</p>
 </div>
 </aside>
 <details class="toggle">
@@ -166,26 +202,29 @@ $$</div>
 </ul>
 </div>
 </details>
-<p>To prevent imbalance inside a single long sequence, DeepSeek-V3 adds a tiny sequence-wise loss (<span class="math-inline">\(\alpha = 0.0001\)</span>):</p>
+<p>There is one subtle edge case left: batch-level balance can look fine on average while one long document still piles onto the same few experts. To gently discourage that, DeepSeek-V3 adds a very tiny sequence-wise loss with weight <span class="math-inline">\(\alpha = 0.0001\)</span>:</p>
 <div class="math-display">$$
-\mathcal{L}_{\mathrm{Bal}} = \alpha \sum_{i=1}^{N_r} f_i P_i, \quad f_i = \frac{N_r}{K_r T} \sum_{t=1}^{T} \mathbb{1}\bigl(s_{i,t} \in \operatorname{TopK}(s_{\cdot,t}, K_r)\bigr), \quad P_i = \frac{1}{T} \sum_{t=1}^{T} \frac{s_{i,t}}{\sum_{j=1}^{N_r} s_{j,t}}
+\mathcal{L}_{\mathrm{Bal}} = \alpha \sum_{i=1}^{N_r} f_i P_i
 $$</div>
-<p>Here <span class="math-inline">\(f_i\)</span> is expert <span class="math-inline">\(i\)</span>'s actual token share (uniform <span class="math-inline">\(= 1\)</span>) and <span class="math-inline">\(P_i\)</span> is its mean normalized score share (uniform <span class="math-inline">\(= 1/N_r\)</span>). Multiplying discrete <span class="math-inline">\(f_i\)</span> by smooth <span class="math-inline">\(P_i\)</span> gives a tiny differentiable nudge against single-document collapse.</p>
+<p>In plain English, <span class="math-inline">\(f_i\)</span> is how often expert <span class="math-inline">\(i\)</span> actually got picked in the sequence, and <span class="math-inline">\(P_i\)</span> is expert <span class="math-inline">\(i\)</span>'s average router score. Multiplying the two lets gradients push back on overused experts, while keeping <span class="math-inline">\(\alpha\)</span> tiny ensures it stays out of the way of normal training.</p>
 <details class="toggle">
-<summary><strong>Deep dive: unpacking the L_Bal surrogate</strong></summary>
+<summary><strong>Deep dive: exact formula and caveats for L_Bal</strong></summary>
 <div class="toggle-body">
+<div class="math-display">$$
+f_i = \frac{N_r}{K_r T} \sum_{t=1}^{T} \mathbb{1}\bigl(s_{i,t} \in \operatorname{TopK}(s_{\cdot,t}, K_r)\bigr), \qquad P_i = \frac{1}{T} \sum_{t=1}^{T} \frac{s_{i,t}}{\sum_{j=1}^{N_r} s_{j,t}}
+$$</div>
 <ul>
-<li><strong>Normalized token fraction</strong> <span class="math-inline">\(f_i\)</span>: counts how many of the <span class="math-inline">\(K_r T\)</span> slot assignments hit expert <span class="math-inline">\(i\)</span>. Multiplying by <span class="math-inline">\(N_r / (K_r T)\)</span> sets <span class="math-inline">\(f_i = 1\)</span> at uniform load and <span class="math-inline">\(f_i = N_r\)</span> if every token hits one expert.</li>
-<li><strong>Mean router score share</strong> <span class="math-inline">\(P_i\)</span>: averages normalized affinity scores over <span class="math-inline">\(T\)</span> tokens, so <span class="math-inline">\(\sum_i P_i = 1\)</span> (<span class="math-inline">\(1/N_r\)</span> at uniform load).</li>
-<li><strong>Why multiply</strong> <span class="math-inline">\(f_i P_i\)</span>? Token counts <span class="math-inline">\(f_i\)</span> are non-differentiable; multiplying by smooth <span class="math-inline">\(P_i\)</span> lets gradients flow. Under symmetric routing where <span class="math-inline">\(P\)</span> tracks <span class="math-inline">\(f\)</span>, <span class="math-inline">\(\sum_i f_i P_i\)</span> sits at <span class="math-inline">\(1\)</span> when uniform (<span class="math-inline">\(f_i = 1, P_i = 1/N_r\)</span>) and approaches <span class="math-inline">\(N_r\)</span> under collapse. (Strictly speaking, <span class="math-inline">\(f\)</span> and <span class="math-inline">\(P\)</span> can be anti-correlated on a single batch, so it acts as a surrogate rather than a hard global lower bound.) With <span class="math-inline">\(\alpha = 0.0001\)</span>, it barely touches normal training.</li>
+<li><strong>Normalized token fraction</strong> <span class="math-inline">\(f_i\)</span>: counts how many of the <span class="math-inline">\(K_r T\)</span> slot assignments hit expert <span class="math-inline">\(i\)</span>. Scaling by <span class="math-inline">\(N_r / (K_r T)\)</span> makes <span class="math-inline">\(f_i = 1\)</span> at perfectly uniform load and <span class="math-inline">\(f_i = N_r\)</span> if every token hits one expert.</li>
+<li><strong>Mean router score share</strong> <span class="math-inline">\(P_i\)</span>: averages each expert's normalized affinity across the <span class="math-inline">\(T\)</span> tokens, so <span class="math-inline">\(\sum_i P_i = 1\)</span> (<span class="math-inline">\(1/N_r\)</span> when uniform).</li>
+<li><strong>Why multiply </strong><strong><span class="math-inline">\(f_i P_i\)</span></strong><strong>?</strong> Hard token counts <span class="math-inline">\(f_i\)</span> have no gradient. Multiplying by smooth <span class="math-inline">\(P_i\)</span> creates a differentiable surrogate nudge. When <span class="math-inline">\(P\)</span> tracks <span class="math-inline">\(f\)</span>, the sum sits near <span class="math-inline">\(1\)</span> at uniform load and climbs toward <span class="math-inline">\(N_r\)</span> during collapse. (On a single batch, <span class="math-inline">\(f\)</span> and <span class="math-inline">\(P\)</span> can technically be anti-correlated, so it acts as a practical surrogate rather than a strict lower bound.)</li>
 </ul>
 </div>
 </details>
 <figure class="figure-anim">
 <img src="anim1_bias_load_balancing.gif" alt="Anim. 2" loading="lazy" decoding="async">
-<figcaption>Anim. 2: Auxiliary-loss-free bias balancing over 8 steps. Overloaded experts (red) accumulate <strong><span class="math-inline">\(-\gamma\)</span></strong>; underloaded experts (teal) accumulate <strong><span class="math-inline">\(+\gamma\)</span></strong>. Loads converge to the 12.5% uniform target without touching gating weights.</figcaption>
+<figcaption>Anim. 2: Illustrative 8-expert view of DeepSeek-V3's bias-balancing rule over 8 steps. Overloaded experts (red) get <strong><span class="math-inline">\(-\gamma\)</span></strong>; underloaded experts (teal) get <strong><span class="math-inline">\(+\gamma\)</span></strong>. Loads converge toward the 12.5% uniform target without touching gating weights.</figcaption>
 </figure>
-<p>Dropping tokens hurts quality because rare, high-information tokens (math symbols, code, syntax delimiters) cluster on overloaded experts, so capacity-factor caps often skip the exact tokens the model worked hardest to represent. MegaBlocks, DeepSeek-V3, and Microsoft AI's MAI Base 2 all confirm dropping hurts quality.</p>
+<p>One last question in routing: what if an expert still gets crowded inside a batch? Older MoEs set a hard buffer cap and simply dropped overflow tokens. That turns out to hurt quality. Rare, important tokens like math symbols and code delimiters tend to cluster onto the same experts, so dropping them throws away the hardest tokens in the batch. MegaBlocks, DeepSeek-V3, and Microsoft AI's MAI Base 2 all point to the same conclusion, which is why DeepSeek-V3 uses zero token dropping in both training and inference.</p>
 <details class="toggle">
 <summary><strong>Deep dive: evidence against token dropping</strong></summary>
 <div class="toggle-body">
@@ -273,7 +312,12 @@ class DeepSeekV3MoELayer(nn.Module):
 </details>
 <p>Tbh, some of these tricks (like tuning a manual bias step <span class="math-inline">\(\gamma\)</span> or multiplying by <code>routed_scaling_factor = 2.5</code>) feel a bit hacky, but they are ubiquitous now and clearly work well in the large-model regime. Everyone still ends up having to tune their own constants, though!</p>
 <h3 id="1-5-systems-reality-check-why-moes-bottleneck-on-memory-and-cables">1.5 Systems reality check: why MoEs bottleneck on memory and cables</h3>
-<p>During decode, MoEs stall on GPU memory bandwidth (HBM); during large-batch training, they stall on cross-GPU cables (NVLink/InfiniBand) moving tokens out (dispatch) and back (combine).</p>
+<p>Now suppose our DeepSeek-V3 layer is nicely balanced. There is still a big hardware catch. On paper, it looks as cheap in FLOPs as a 37B dense model, but it does not actually behave like one on real GPUs.</p>
+<p>Two bottlenecks show up depending on what you are doing:</p>
+<ul>
+<li>During <strong>decode</strong> (serving), MoEs usually stall on GPU memory bandwidth (HBM), because weights have to be streamed into Tensor Cores over and over for tiny per-expert batches.</li>
+<li>During <strong>training</strong> (large batches), they stall on the cables connecting GPUs (NVLink and InfiniBand), because tokens have to be shipped out to their chosen experts and shipped back at every single layer.</li>
+</ul>
 <details class="toggle">
 <summary><strong>Quick systems glossary (HBM, ridge point, EP, dispatch/combine)</strong></summary>
 <div class="toggle-body">
@@ -288,32 +332,39 @@ class DeepSeekV3MoELayer(nn.Module):
 <img src="anim3_expert_parallelism.gif" alt="Anim. 3" loading="lazy" decoding="async">
 <figcaption>Anim. 3: Expert Parallelism across 4 GPUs (2 experts each). Every MoE layer runs an All-to-All dispatch, local SwiGLU compute, and an All-to-All combine back to the token's home GPU.</figcaption>
 </figure>
-<p>Compare <strong>Dense (37B)</strong> vs <strong>MoE (671B / 37B active)</strong> during decode: at <strong>Batch = 1</strong>, both read ~37B weights (though MoE still stores 18.1x more VRAM). At <strong>Batch = 32</strong>, Dense reads the same 37B once while MoE fans out to ~163 of 256 experts and streams ~420B to 430B weights.</p>
+<p>The decode problem is easiest to see by comparing DeepSeek-V3 (671B total, 37B active) against a 37B dense model. At batch size 1, both models read about 37B weights from memory. (DeepSeek-V3 still needs far more VRAM just to hold all 671B weights.)</p>
+<p>Bump the batch size up to 32, and the two models split completely. The dense model reads its same 37B weights once and reuses them for all 32 tokens. In DeepSeek-V3, those 32 different tokens pick different subsets of the 256 experts, so the GPU ends up touching most of the table and reading over <strong>400B weights</strong> from HBM in one step.</p>
 <details class="toggle">
-<summary><strong>Worked math: Batch = 32 expected distinct experts</strong></summary>
+<summary><strong>Worked math: Batch = 32 expected distinct experts in DeepSeek-V3</strong></summary>
 <div class="toggle-body">
-<p>For 32 independent tokens each picking 8 of 256 experts, the expected number of distinct experts hit is <span class="math-inline">\(256 \times (1 - (248/256)^{32}) \approx 163\)</span> experts. That forces GPUs to stream roughly 420B to 430B parameters from HBM while each hit expert multiplies only ~1.6 tokens.</p>
+<p>If 32 independent tokens each pick 8 of 256 experts, the expected number of distinct experts hit in one layer is:</p>
+<div class="math-display">$$
+256 \times \left(1 - \left(\frac{248}{256}\right)^{32}\right) \approx 163.3\text{ experts}
+$$</div>
+<p>Across all 58 MoE layers, touching ~163 routed experts per layer means streaming roughly <strong>420B to 430B</strong> parameters from HBM (including attention, shared experts, and the 3 dense layers), while each hit expert only multiplies about 1.6 tokens on average.</p>
 </div>
 </details>
 <figure class="figure-anim">
 <img src="anim4_dense_vs_moe_decode.gif" alt="Anim. 4" loading="lazy" decoding="async">
-<figcaption>Anim. 4: Dense (37B) vs MoE (671B / 37B active) decode from Batch = 1 to 32. Dense reuses its 37B weights across the batch; MoE fans out across ~160/256 experts, multiplying HBM weight traffic.</figcaption>
+<figcaption>Anim. 4: Dense (37B) vs DeepSeek-V3 (671B / 37B active) decode from Batch = 1 to 32. Dense reuses its 37B weights across the batch; MoE fans out across ~160/256 experts, multiplying HBM weight traffic.</figcaption>
 </figure>
-<p>From the LatentMoE roofline analysis (arXiv:2601.18089, Sec. 2.1), splitting tokens across <span class="math-inline">\(N\)</span> experts drops effective batch per expert to <span class="math-inline">\(t_{\mathrm{exp}} = t_{\mathrm{total}} \cdot K / N\)</span>. On NVIDIA GB200 (ridge point 1250 FLOPs/byte):</p>
-<div class="math-display">$$
-I = \frac{2 \cdot t_{\mathrm{exp}} \cdot d \cdot m}{d \cdot m + t_{\mathrm{exp}} \cdot (d + m)} \ge 1250 \implies t_{\mathrm{exp}} \ge 1418\text{ tokens/expert.}
-$$</div>
-<p>In low-latency serving (<span class="math-inline">\(t_{\mathrm{exp}} = 128\)</span>), intensity falls to <span class="math-inline">\(I \approx 229.7\)</span> FLOPs/byte (under a fifth of the ridge point), so decode is heavily memory-bound. In training, large batches move the bottleneck onto the cables: DeepSeek-V3 ships 56 KB/token/direction in FP8 (112 KB in BF16) per layer, managed with node-limited routing (4 of 8 nodes), FP8, and DualPipe overlap.</p>
+<p>In short, splitting tokens across 256 experts shrinks the batch size seen by each individual expert. During low-latency serving, GPUs end up heavily memory-bound, spending most of their time fetching expert weights instead of doing math.</p>
+<p>During training, batches are large enough to keep the math units fed, so the cables take over as the bottleneck. In DeepSeek-V3, each token gets sent to 8 experts and its outputs come back, carrying a 7168-wide vector each way. Even in FP8, that is <strong>56 KB per token each way</strong> at every MoE layer (double that in BF16), repeated across 58 layers. DeepSeek-V3 keeps that traffic under control with three practical choices: node-limited routing (at most 4 of 8 nodes per token), FP8 communication, and overlapping comm with compute using DualPipe.</p>
 <details class="toggle">
-<summary><strong>Deep dive: GB200 roofline inputs and all-to-all byte math</strong></summary>
+<summary><strong>Deep dive: GB200 roofline math and DeepSeek-V3 byte traffic</strong></summary>
 <div class="toggle-body">
 <ul>
-<li><strong>Roofline parameters:</strong> Qwen3-235B-A22B-sized layer (<span class="math-inline">\(N = 128\)</span>, <span class="math-inline">\(K = 8\)</span>, <span class="math-inline">\(d = 4096\)</span>, <span class="math-inline">\(m = 1536\)</span>) on GB200 (<span class="math-inline">\(F = 10\)</span> PFLOPs FP4 peak, <span class="math-inline">\(\mathrm{BW}_{\mathrm{HBM}} = 8\)</span> TB/s, ridge point <span class="math-inline">\(= 1250\)</span> FLOPs/byte).</li>
-<li><strong>DeepSeek-V3 interconnect payload (<strong><span class="math-inline">\(d = 7168, K_r = 8\)</span></strong>):</strong>
+<li><strong>GB200 decode roofline (from the LatentMoE paper, arXiv:2601.18089, Sec. 2.1):</strong> note this reference calculation uses a Qwen3-235B-A22B-sized layer (<span class="math-inline">\(N = 128\)</span>, <span class="math-inline">\(K = 8\)</span>, <span class="math-inline">\(d = 4096\)</span>, <span class="math-inline">\(m = 1536\)</span>) on an NVIDIA GB200 (<span class="math-inline">\(10\)</span> PFLOPs FP4 peak, <span class="math-inline">\(8\)</span> TB/s HBM, ridge point <span class="math-inline">\(= 1250\)</span> FLOPs/byte). Splitting tokens across <span class="math-inline">\(N\)</span> experts drops effective batch per expert to <span class="math-inline">\(t_{\mathrm{exp}} = t_{\mathrm{total}} \cdot K / N\)</span>:</li>
+</ul>
+<div class="math-display">$$
+I = \frac{2 \cdot t_{\mathrm{exp}} \cdot d \cdot m}{d \cdot m + t_{\mathrm{exp}} \cdot (d + m)} \ge 1250 \implies t_{\mathrm{exp}} \ge 1418\text{ tokens/expert}
+$$</div>
+<p>At low-latency serving (<span class="math-inline">\(t_{\mathrm{exp}} = 128\)</span>), intensity drops to <span class="math-inline">\(I \approx 229.7\)</span> FLOPs/byte (under a fifth of the ridge point), confirming decode is severely memory-bound.</p>
 <ul>
-<li>BF16: <span class="math-inline">\(8 \times 7168 \times 2\text{ bytes} = 112.0\text{ KB}\)</span> per token per direction per MoE layer.</li>
-<li>FP8: <span class="math-inline">\(8 \times 7168 \times 1\text{ byte} = 56.0\text{ KB}\)</span> per token per direction per MoE layer.</li>
-<li>Across 58 MoE layers, a single token moves megabytes across GPUs every step.</li>
+<li><strong>DeepSeek-V3 interconnect payload (</strong><strong><span class="math-inline">\(d = 7168, K_r = 8\)</span></strong><strong>):</strong>
+<ul>
+<li>FP8: <span class="math-inline">\(8 \times 7168 \times 1\text{ byte} = 56.0\text{ KB}\)</span> per token per direction per MoE layer (~3.17 MB one way across 58 layers).</li>
+<li>BF16: <span class="math-inline">\(8 \times 7168 \times 2\text{ bytes} = 112.0\text{ KB}\)</span> per token per direction per MoE layer (~6.34 MB one way across 58 layers).</li>
 </ul>
 </li>
 </ul>
@@ -321,16 +372,23 @@ $$</div>
 </details>
 <hr>
 <h2 id="part-2-post-deepseek-v3-variations-and-latest-innovations-2025-to-2026">Part 2: Post-DeepSeek-V3 variations and latest innovations (2025 to 2026)</h2>
+<p>DeepSeek-V3 gives us a clean baseline for modern MoEs. Once labs started scaling past it in 2025 and 2026, most new ideas attacked the exact bottlenecks we just saw: shrinking what goes over the cables, trimming memory reads, and testing how far sparsity can go.</p>
 <h3 id="2-1-latentmoe-shrinking-the-hidden-vector-inside-the-routed-path">2.1 LatentMoE: shrinking the hidden vector inside the routed path</h3>
-<p>In <strong>LatentMoE</strong> (arXiv:2601.18089, Jan 2026), we project tokens down to width <span class="math-inline">\(\ell = d / \alpha\)</span> using shared <span class="math-inline">\(W_{\downarrow} \in \mathbb{R}^{\ell \times d}\)</span>, run all routed experts and all-to-all transfers in dimension <span class="math-inline">\(\ell\)</span>, and project back up with <span class="math-inline">\(W_{\uparrow} \in \mathbb{R}^{d \times \ell}\)</span> (keeping the router and shared expert in full <span class="math-inline">\(d\)</span>).</p>
-<p>LatentMoE comes in two variants. The efficiency variant keeps <span class="math-inline">\(K\)</span> fixed and expands the pool to <span class="math-inline">\(N' = \alpha N\)</span>; the accuracy variant raises both, to <span class="math-inline">\(K' = \alpha K\)</span> and <span class="math-inline">\(N' = \alpha N\)</span>. In both equations, <span class="math-inline">\(\mathcal{T}\)</span> is the set of experts the router picks from the expanded pool of <span class="math-inline">\(N'\)</span> latent experts.</p>
+<p>Remember how DeepSeek-V3 ships the full 7168-wide token vector to every chosen expert, and stores every expert matrix at that full width? <strong>LatentMoE</strong> (arXiv:2601.18089, Jan 2026) asks a neat question: do the routed experts really need to operate at that full width?</p>
+<p>Instead, it projects every token down to a narrower latent vector (say, half or a quarter the size) using one shared matrix <span class="math-inline">\(W_{\downarrow}\)</span>. All the network dispatch and all the routed experts run inside that smaller dimension <span class="math-inline">\(\ell = d / \alpha\)</span>. Then one shared matrix <span class="math-inline">\(W_{\uparrow}\)</span> projects the summed output back up to full width <span class="math-inline">\(d\)</span>. The router and shared expert stay in full <span class="math-inline">\(d\)</span>.</p>
+<p>That gives two ways to spend the savings:</p>
+<ul>
+<li>The <strong>efficiency variant</strong> (<span class="math-inline">\(\ell\text{-MoE}_{\mathrm{eff}}\)</span>) keeps top-<span class="math-inline">\(K\)</span> the same and expands the expert pool to <span class="math-inline">\(N' = \alpha N\)</span>.</li>
+<li>The <strong>accuracy variant</strong> (<span class="math-inline">\(\ell\text{-MoE}_{\mathrm{acc}}\)</span>) scales up both the pool (<span class="math-inline">\(N' = \alpha N\)</span>) and the active count (<span class="math-inline">\(K' = \alpha K\)</span>).</li>
+</ul>
+<p>In both equations below, <span class="math-inline">\(\mathcal{T}\)</span> is the set of top experts chosen from the larger latent pool of <span class="math-inline">\(N'\)</span> experts, and <span class="math-inline">\(S\)</span> is the number of always-on shared experts:</p>
 <div class="math-display">$$
 \ell\text{-MoE}_{\mathrm{eff}}(x) := W_{\uparrow} \left( \sum_{i \in \mathcal{T}_{K, N'}} p'_i E_i(W_{\downarrow} x; \ell) \right) + \sum_{j=N'+1}^{N'+S} E_j(x; d)
 $$</div>
 <div class="math-display">$$
 \ell\text{-MoE}_{\mathrm{acc}}(x) := W_{\uparrow} \left( \sum_{i \in \mathcal{T}_{K', N'}} p'_i E_i(W_{\downarrow} x; \ell) \right) + \sum_{j=N'+1}^{N'+S} E_j(x; d)
 $$</div>
-<p>In <strong>NVIDIA Nemotron 3 Super (120B-A12B)</strong> (<span class="math-inline">\(\alpha = 4\)</span>, <span class="math-inline">\(d = 4096 \to \ell = 1024\)</span>), total weights match standard MoE (4.236B vs 4.228B) while cutting both per-expert weight loads and NVLink dispatch packets by <strong>4x</strong>.</p>
+<p>NVIDIA's <strong>Nemotron 3 Super (120B-A12B)</strong> shows how clean the payoff is. Compressing tokens 4x (<span class="math-inline">\(d = 4096 \to \ell = 1024\)</span>) leaves total layer parameters basically the same, while cutting both per-expert weight loads and NVLink dispatch packets by <strong>4x</strong>.</p>
 <details class="toggle">
 <summary><strong>Worked math: Nemotron 3 Super (120B-A12B) parameter breakdown</strong></summary>
 <div class="toggle-body">
@@ -346,7 +404,7 @@ $$</div>
 <img src="anim2_standard_vs_latent_dispatch.gif" alt="Anim. 5" loading="lazy" decoding="async">
 <figcaption>Anim. 5: Dispatch and combine packet sizes for standard MoE (<strong><span class="math-inline">\(d = 4096\)</span></strong>) vs LatentMoE (<strong><span class="math-inline">\(\ell = 1024\)</span></strong>, <strong><span class="math-inline">\(\alpha = 4\)</span></strong>). Projecting before dispatch cuts wire bytes 4x in both directions.</figcaption>
 </figure>
-<p>In controlled 95B/8B ablations (300B tokens, Table 3), <span class="math-inline">\(\ell\text{-MoE}_{\mathrm{acc}}\)</span> beats the standard baseline on every reported benchmark:</p>
+<p>In controlled 95B/8B ablations trained on 300B tokens (Table 3 of the paper), <span class="math-inline">\(\ell\text{-MoE}_{\mathrm{acc}}\)</span> beat the standard MoE baseline on every reported benchmark:</p>
 <table>
 <thead>
 <tr>
@@ -393,7 +451,7 @@ $$</div>
 </tr>
 </tbody>
 </table>
-<p>Non-NVIDIA labs adopted LatentMoE at frontier scale in 2026: both <strong>Kimi K3</strong> (2.8T/104B) and <strong>Meta Muse Spark Open</strong> (816B/42B) ship 2x latent compression. The main tradeoff is the shared linear bottleneck <span class="math-inline">\(W_{\downarrow}\)</span>; in practice, <span class="math-inline">\(\alpha = 2\)</span> and <span class="math-inline">\(\alpha = 4\)</span> both hold up well.</p>
+<p>Other labs quickly picked this up at frontier scale in 2026. Both <strong>Kimi K3</strong> (2.8T/104B) and <strong>Meta Muse Spark Open</strong> (816B/42B) use 2x latent compression. The main catch is squeezing every routed token through one shared linear bottleneck <span class="math-inline">\(W_{\downarrow}\)</span>, though in practice both <span class="math-inline">\(\alpha = 2\)</span> and <span class="math-inline">\(\alpha = 4\)</span> seem to hold up well.</p>
 <details class="toggle">
 <summary><strong>Deep dive: Kimi K3 and Muse Spark Open LatentMoE specs</strong></summary>
 <div class="toggle-body">
@@ -405,7 +463,7 @@ $$</div>
 </details>
 <figure>
 <img src="fig3_latent_moe_and_variants.png" alt="Fig. 4" loading="lazy" decoding="async">
-<figcaption>Fig. 4: Standard MoE (top) dispatches the full hidden vector. LatentMoE (bottom) projects tokens to width <span class="math-inline">\(\ell = d / \alpha\)</span> before the routed experts, cutting dispatch bytes and expert weights. Used in Kimi K3, Muse Spark Open, and Nemotron 3 Super.</figcaption>
+<figcaption>Fig. 4: Standard MoE (top) dispatches the full hidden vector. LatentMoE (bottom) projects tokens to width <strong><span class="math-inline">\(\ell = d / \alpha\)</span></strong> before the routed experts, cutting dispatch bytes and expert weights. Used in Kimi K3, Muse Spark Open, and Nemotron 3 Super.</figcaption>
 </figure>
 <details class="toggle">
 <summary><strong>Optional note: MAI Base 2 fixed-memory dropless execution</strong></summary>
@@ -426,7 +484,7 @@ $$</div>
 </div>
 </details>
 <h3 id="2-2-where-frontier-open-weight-moe-designs-are-diverging-2025-to-2026">2.2 Where frontier open-weight MoE designs are diverging (2025 to 2026)</h3>
-<p>How to read the table: each row is one model. <strong>Ratio</strong> is total parameters divided by active parameters per token (higher is sparser), and <strong>Experts</strong> is routed + shared (<code>+ 0</code> means no shared expert).</p>
+<p>How to read the table: each row is one model. <strong>Ratio</strong> is total parameters divided by active parameters per token (higher means sparser), and <strong>Experts</strong> is routed plus shared (<code>+ 0</code> means no shared expert).</p>
 <table>
 <thead>
 <tr>
@@ -568,22 +626,23 @@ $$</div>
 <img src="fig4_frontier_moe_landscape.png" alt="Fig. 5" loading="lazy" decoding="async">
 <figcaption>Fig. 5: Total vs active parameters (log-log) across 12 frontier 2025 to 2026 MoEs. Dashed lines show constant sparsity (10x to 35x), highlighting the move to 25x to 35x sparsity and 2x LatentMoE adoption.</figcaption>
 </figure>
-<p>Labs still disagree on four design choices:</p>
+<p>Even looking at just those 12 models, labs still disagree on four big choices:</p>
 <ol>
-<li>Shared experts: Inkling and Kimi K3 use 2, while Qwen3-235B, Reflection Beam, and Muse Spark Open use 0 (simpler overlap, no scaling knob).</li>
-<li>Dispatch width: full-<span class="math-inline">\(d\)</span> dispatch still leads, but Kimi K3 and Muse Spark Open show 2x latent compression scales past 800B and 2.8T.</li>
-<li>Balancing scope: DeepSeek-V3/V4 use step-level bias updates (V4 cosine-decays <span class="math-inline">\(\gamma\)</span> to 0), while Qwen3-235B uses global-batch balancing (arXiv:2501.11873) so domain micro-batches can specialize.</li>
-<li>Early layers: dense prefixes shrank from 3 (V3, GLM-5, Beam) to 2 (Inkling), 1 (Kimi K2/K3), or 0 (Qwen3, MAI Base 2, and DeepSeek-V4's hash-routed L0 to L2).</li>
+<li><strong>Shared experts:</strong> Inkling and Kimi K3 use 2 shared experts. Meanwhile, Qwen3-235B, Reflection Beam, and Muse Spark Open use zero, which simplifies overlap and removes the scaling-factor knob.</li>
+<li><strong>Dispatch width:</strong> sending the full hidden vector is still the default. Still, Kimi K3 and Muse Spark Open show that 2x latent compression works at 800B and even 2.8T scale.</li>
+<li><strong>Balancing scope:</strong> DeepSeek-V3 and V4 update routing biases every step (with V4 cosine-decaying <span class="math-inline">\(\gamma\)</span> to 0). Qwen3-235B instead balances over the global batch (arXiv:2501.11873), so narrow domain micro-batches are allowed to specialize.</li>
+<li><strong>Early layers:</strong> dense prefixes keep shrinking. They dropped from 3 layers (DeepSeek-V3, GLM-5, Beam) to 2 (Inkling), 1 (Kimi K2 and K3), and all the way to 0 (Qwen3, MAI Base 2, and DeepSeek-V4's hash-routed layers 0 to 2).</li>
 </ol>
 <p>I'm still not sure whether standard MoE or LatentMoE is strictly better right now. LatentMoE looks clearly optimized for very large-scale training and serving, but is it actually optimal if you aren't training a 1T+ model? The older design might still win at smaller scales. Once again, you have to figure this out yourself for your own model size and data!</p>
 <h3 id="2-3-open-problems-what-still-breaks">2.3 Open problems: what still breaks</h3>
+<p>Even with all this progress, a few headaches keep showing up in practice:</p>
 <ul>
-<li>Router instability: extreme sparsity over tens of trillions of tokens still triggers spikes. z-loss, MuonClip, and activation grad clipping help, but how they interact with AdamW or Muon is still open.</li>
-<li>Post-training load drift: pretraining balance breaks on narrow math, code, or RL rollout mixes, which creates inference stragglers.</li>
-<li>VRAM capacity and placement: 2.8T models compute like ~80B to 104B, yet they still need multi-node HBM even in FP4/MXFP4, and the live traffic keeps shifting.</li>
-<li>FP4 sensitivity in rare experts: at <span class="math-inline">\(N/K \ge 32\)</span>, rarely hit experts see fewer calibration tokens and more quantization outliers.</li>
+<li><strong>Router instability:</strong> pushing sparsity very high over tens of trillions of tokens still causes training spikes. Tricks like z-loss, MuonClip, and activation gradient clipping help, but we still do not fully understand how they interact with AdamW or Muon.</li>
+<li><strong>Load drift during post-training:</strong> balance learned during pretraining breaks once you shift to narrow math, code, or RL rollout mixes. That quickly turns into inference stragglers.</li>
+<li><strong>VRAM capacity and placement:</strong> a 2.8T model only pays the compute of ~80B to 104B active parameters, yet it still needs multi-node HBM just to sit in memory, even in FP4 or MXFP4. And live traffic keeps shifting which experts are hot.</li>
+<li><strong>FP4 sensitivity in rare experts:</strong> once sparsity hits <span class="math-inline">\(32\times\)</span> or more, experts that rarely fire see far fewer calibration tokens, so quantization outliers hit them harder.</li>
 </ul>
-<p>Sparse scaling works reliably now, so the open questions have shifted from whether routing converges to how we choose latent width (<span class="math-inline">\(\ell\)</span>), balancing scope, and execution schedule to match real HBM and interconnect rooflines.</p>
+<p>Sparse scaling clearly works now. So the interesting questions have moved away from whether routing can converge, and toward picking the right latent width, balancing scope, and execution schedule for real HBM and interconnect limits.</p>
 <p>Overall, I think MoEs are super exciting, though I was surprised how little deep research there is on <em>why</em> they work so well (they didn't become the default design for no reason, so they're clearly hitting something pretty optimal!). It would be great to understand their underlying properties better. My working hypothesis is that total parameters set the dimensionality of the hypothesis space, while active parameters select a specialized subnetwork inside it, which makes the effective space much richer than a dense model of the same FLOPs. At the same time, sparsity and routing hyperparameters are still tightly coupled to the specific problem and scale you're working on, so you really have to run the ablations yourself!</p>
             </div>
         </article>
