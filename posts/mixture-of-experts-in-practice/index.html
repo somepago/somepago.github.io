@@ -7,7 +7,7 @@
     <meta name="description" content="Notes on how Mixture of Experts models actually work: DeepSeek-V3's sparse experts, sigmoid routing, auxiliary-loss-free load balancing, systems bottlenecks, and LatentMoE and other post-V3 variants.">
     <link rel="icon" href="../../favicons/favicon.ico">
     <link rel="stylesheet" href="../../style.css">
-    <link rel="stylesheet" href="../../blog.css?v=5">
+    <link rel="stylesheet" href="../../blog.css?v=6">
     <link rel="stylesheet" href="../../static/katex/katex.min.css">
 </head>
 <body class="notion-blog moe-proto">
@@ -25,7 +25,7 @@
                 <a href="../../blog.html" class="back-link">&larr; back to blog</a>
                 <h1>Mixture of Experts in Practice</h1>
                 <div class="post-meta">
-                    <span class="post-author">Gowthami Somepalli</span> &middot; <time>December 2026</time> &middot; 31 min read
+                    <time>December 2026</time> &middot; 31 min read
                 </div>
                 <div class="post-tags">
                     <span class="tag t-lavender">mixture of experts</span>
@@ -44,13 +44,11 @@
 <p>A standard Transformer is mostly made of two kinds of layers: attention layers and feed-forward (FFN) layers. In most models, the FFN layers hold the bulk of the weights and eat up most of the compute (upto reasonable context lengths)</p>
 <p>In a normal dense Transformer, every token passes through the entire FFN. So if you want more capacity, you make the FFN bigger, and every single token immediately gets more expensive to train and infer.</p>
 <p>Mixture of Experts (MoE) breaks that dependency. Instead of one huge FFN, each layer stores a pool of smaller FFNs called experts. A lightweight router picks just a few of them for each token. That lets the model store way more parameters overall while only running the few experts it actually needs for a given token.</p>
-<figure class="fig-card">
-<div class="fig-head"><span class="fig-label">Fig. 1</span><p class="fig-title">Dense FFN vs a basic MoE layer</p></div>
+<figure>
 <img src="fig0_dense_vs_basic_moe.png" alt="Fig. 1" loading="lazy" decoding="async">
 <figcaption>Fig. 1: A dense FFN layer runs one large FFN on every token. A basic MoE layer sends the same token through a router, activates only the top-K experts (2 of 5 here), and combines them with a weighted sum. Shared experts and balancing tricks are left out on purpose.</figcaption>
 </figure>
 <p>Over the last couple of years, most frontier MoE design choices have come down to four questions. How do we design the router that dictates how tokens pick their experts? How do we stop a few experts from getting chosen too much and others too little? How fast can we move tokens and weights across GPUs (when models are big)? And how sparse can we go before hardware overhead eats the savings?</p>
-<section class="short-version" aria-labelledby="the-short-version">
 <h2 id="the-short-version">The short version</h2>
 <ol>
 <li><strong>Store a lot, run a little.</strong> Each DeepSeek-V3 MoE layer keeps 256 routed experts plus 1 shared expert, and a token runs 9 of them, about 3.5% of that layer's expert weights.</li>
@@ -59,7 +57,6 @@
 <li><strong>FLOPs undersell the hardware cost.</strong> Decode is limited by HBM weight reads, and sharded experts add All-to-All communication traffic between GPUs.</li>
 <li><strong>Later 100B+ models keep working on those costs.</strong> LatentMoE compresses the routed path before dispatch, and frontier open-weight MoEs still differ on shared experts, dispatch width, balancing scope, and dense early layers.</li>
 </ol>
-</section>
 <nav class="distill-toc">
 <h2>Contents</h2>
 <ol>
@@ -103,10 +100,6 @@
 <p>Each expert is a standard SwiGLU FFN, just a much narrower one than the dense FFN it replaces. Unlike an older two-layer MLP, a SwiGLU block has <strong>three</strong> weight matrices: a gate projection, an up projection, and a down projection.</p>
 <p>One expert is fairly small on its own. What makes the layer huge is stacking 256 of them side by side, so a single MoE layer stores roughly <strong>11.3B</strong> FFN weights (including the 1 shared expert).</p>
 <p>Yet any individual token only runs 9 experts total: 8 routed plus 1 shared. Those 9 narrow experts together are about as wide as the dense FFN they replace, so the compute per token stays close to a dense layer. In weights, that is just <strong>3.5%</strong> of the layer's FFN weights. Repeat that across all 58 MoE layers, and DeepSeek-V3 can hold 671B total parameters while spending roughly the compute of a 37B dense model per token.</p>
-<aside class="stat-callout">
-<p class="stat-figure">671B <span class="stat-arrow">&rarr;</span> 37B</p>
-<p class="stat-text">stored versus run. Every token touches 9 of 257 experts per layer, about 3.5% of that layer&rsquo;s FFN weights.</p>
-</aside>
 <details class="toggle">
 <summary><strong>Arithmetic check: exact per-layer and 58-layer totals for DeepSeek-V3</strong></summary>
 <div class="toggle-body">
@@ -121,8 +114,7 @@
 </ul>
 </div>
 </details>
-<figure class="fig-card">
-<div class="fig-head"><span class="fig-label">Fig. 2</span><p class="fig-title">Inside one DeepSeek-V3 MoE layer (layers 4 to 61)</p></div>
+<figure>
 <img src="fig1_deepseek_v3_moe_anatomy.png" alt="Fig. 2" loading="lazy" decoding="async">
 <figcaption>Fig. 2: Inside one DeepSeek-V3 MoE layer (layers 4 to 61). Token <strong><span class="math-inline">\(\mathbf{u}_t \in \mathbb{R}^{7168}\)</span></strong> flows along Path 1 (residual skip), Path 2 (always-on shared expert), and Path 3 (router plus top-8 of 256 routed experts) before summing into <strong><span class="math-inline">\(\mathbf{h}'_t\)</span></strong>. Bias <strong><span class="math-inline">\(b_i\)</span></strong> affects only selection, never gating weights.</figcaption>
 </figure>
@@ -139,7 +131,6 @@
 <div class="math-display">$$
 \mathbf{h}'_t = \underbrace{\mathbf{u}_t}_{\text{Path 1: residual}} + \underbrace{\sum_{i=1}^{N_s} \operatorname{FFN}^{(s)}_i(\mathbf{u}_t)}_{\text{Path 2: shared expert}} + \underbrace{\gamma_{\text{scale}} \sum_{i=1}^{N_r} g_{i,t} \operatorname{FFN}^{(r)}_i(\mathbf{u}_t)}_{\text{Path 3: top-8 routed experts}}
 $$</div>
-<aside class="in-words"><span class="in-words-label">In words</span><p>The layer&rsquo;s output is the token itself, plus what the shared expert makes of it, plus a weighted sum of the eight routed experts scaled up by a constant.</p></aside>
 <p>Here is how the router computes those gating weights <span class="math-inline">\(g_{i,t}\)</span> in three quick steps:</p>
 <ol>
 <li><strong>Score every expert independently with sigmoid</strong> (each <span class="math-inline">\(s_{i,t}\)</span> sits between 0 and 1):</li>
@@ -147,21 +138,18 @@ $$</div>
 <div class="math-display">$$
 s_{i,t} = \operatorname{Sigmoid}(\mathbf{u}_t^T \mathbf{e}_i)
 $$</div>
-<aside class="in-words"><span class="in-words-label">In words</span><p>Every expert gets its own score between 0 and 1, and no expert&rsquo;s score depends on anyone else&rsquo;s.</p></aside>
 <ol start="2">
 <li><strong>Pick the top-8 experts using a load-balancing bias </strong><strong><span class="math-inline">\(b_i\)</span></strong> (we will explain where <span class="math-inline">\(b_i\)</span> comes from in Section 1.4). The important detail is that the bias only affects <em>who wins</em> a slot. The saved value <span class="math-inline">\(g'_{i,t}\)</span> still uses the original unbiased score <span class="math-inline">\(s_{i,t}\)</span>:</li>
 </ol>
 <div class="math-display">$$
 g'_{i,t} = \begin{cases} s_{i,t}, &amp; s_{i,t} + b_i \in \operatorname{TopK}(\{s_{j,t} + b_j\}_{j=1}^{N_r}, K_r) \\ 0, &amp; \text{otherwise} \end{cases}
 $$</div>
-<aside class="in-words"><span class="in-words-label">In words</span><p>An expert keeps its raw score if its biased score ranks in the top 8, and gets zero otherwise.</p></aside>
 <ol start="3">
 <li><strong>Normalize the 8 winning scores so they sum to 1</strong>, then multiply the whole routed branch by a fixed scaling factor <span class="math-inline">\(\gamma_{\text{scale}} = 2.5\)</span>:</li>
 </ol>
 <div class="math-display">$$
 g_{i,t} = \frac{g'_{i,t}}{\sum_{j=1}^{N_r} g'_{j,t}}
 $$</div>
-<aside class="in-words"><span class="in-words-label">In words</span><p>Divide each surviving score by the sum of the survivors, so the eight weights add up to 1.</p></aside>
 <p>Two things here are different from older MoE routers like GShard or DeepSeek-V2. First, those older routers used softmax, which forces experts to compete before top-K: boosting one expert pushes down the scores of all the others. Sigmoid scores each expert on its own, which feels more natural when a token genuinely fits several narrow experts at once.</p>
 <p>Second, normalizing the 8 winning scores makes the routed branch an average of 8 experts, while the shared expert enters unscaled at weight 1. Multiplying the routed branch by <code>routed_scaling_factor = 2.5</code> gives it more weight relative to the shared expert. DeepSeek-V3 does not ablate the exact value 2.5, though.</p>
 <details class="toggle">
@@ -182,15 +170,12 @@ $$</div>
 </ul>
 </div>
 </details>
-<figure class="figure-anim fig-card" data-anim="Anim. 1">
-<div class="fig-head anim-head">
-<div class="fig-head-text"><span class="fig-label fig-label-anim">Anim. 1</span><p class="fig-title">DeepSeek-V3&rsquo;s sigmoid router and bias decoupling</p></div>
-<div class="anim-controls"><span class="anim-state" aria-hidden="true"><span class="anim-state-dot"></span><span class="anim-state-text">Playing</span></span><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 1 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause animation</span></button></div>
-</div>
+<figure class="figure-anim" data-anim="Anim. 1">
 <div class="anim-stage">
 <img src="anim5_router_topk_pipeline.gif" alt="Anim. 1" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 1 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
 <figcaption>Anim. 1: Toy 4-expert, top-2 slice of a DeepSeek-style router. Bias <strong><span class="math-inline">\(b_i\)</span></strong> chooses who runs (swapping E1 out for E3), while final gating weights always come from the unbiased sigmoid affinities <strong><span class="math-inline">\(s_i\)</span></strong>.</figcaption>
 </figure>
 <h3 id="1-3-fine-grained-and-shared-experts">1.3 Fine-grained and shared experts</h3>
@@ -207,10 +192,6 @@ $$</div>
 <li><strong>Many narrow routed experts:</strong> chopping the same parameter budget into lots of small experts gives the router way more ways to mix and match them. Picking 8 experts out of 256 creates about <span class="math-inline">\(4.10 \times 10^{14}\)</span> possible combinations, instead of just a few dozen. DeepSeek-V3 was pretrained on 14.8T tokens, so there are about 28 times more combinations than training tokens. Technically, every training token could get its own combination.</li>
 </ul>
 <p>Fig. 3 contrasts a coarse GShard-style layer (16 wide experts, top-2) against our running DeepSeek-V3 layer (256 narrow experts, top-8, plus 1 always-on shared expert). Splitting into many narrow experts turns a hundred possible combinations into hundreds of trillions, while isolating the shared expert keeps the routed ones specialized.</p>
-<aside class="stat-callout">
-<p class="stat-figure">120 <span class="stat-arrow">&rarr;</span> 4.10 &times; 10<sup>14</sup></p>
-<p class="stat-text">ways to pick a token&rsquo;s experts, going from 16 wide experts with top-2 to 256 narrow experts with top-8.</p>
-</aside>
 <p>The experts themselves are different sizes too. In GShard, each expert has the same shape as a regular Transformer FFN (<a href="https://arxiv.org/abs/2006.16668">GShard</a>). DeepSeekMoE instead splits the FFN intermediate dimension into narrower experts (<a href="https://arxiv.org/abs/2401.06066">DeepSeekMoE</a>). In DeepSeek-V3, the dense FFN intermediate width is 18,432, while each expert is only 2,048 wide, so 9 experts together are as wide as one dense FFN.</p>
 <details class="toggle">
 <summary><strong>Deep dive: how other 100B+ open-weight models handle shared experts</strong></summary>
@@ -232,8 +213,7 @@ $$</div>
 </ul>
 </div>
 </details>
-<figure class="fig-card">
-<div class="fig-head"><span class="fig-label">Fig. 3</span><p class="fig-title">Coarse MoE vs DeepSeek-V3&rsquo;s fine-grained MoE</p></div>
+<figure>
 <img src="fig2_gshard_vs_deepseekmoe.png" alt="Fig. 3" loading="lazy" decoding="async">
 <figcaption>Fig. 3: Coarse GShard-style MoE (16 wide experts, top-2: 120 combinations) vs DeepSeek-V3's fine-grained MoE (256 narrow experts, top-8 + 1 shared: 4.10 × 10¹⁴ combinations). Isolating the shared expert frees routed experts to specialize while exploding routing flexibility. (Some frontier labs still drop the shared expert; see Section 2.2.)</figcaption>
 </figure>
@@ -247,15 +227,12 @@ $$</div>
 <p>So now our DeepSeek-V3 layer has 256 narrow experts and a router picking 8 per token. If you train that with nothing but the next-token loss, routing tends to collapse. A few experts get picked slightly more often early on, they improve faster, so they get picked even more, and you end up with a handful of overloaded winners. The auxiliary-loss-free load balancing paper shows this directly: when the auxiliary loss is small or zero, routing collapses (<a href="https://arxiv.org/abs/2408.15664">arXiv:2408.15664</a>).</p>
 <p>That also wrecks hardware efficiency, because the GPUs holding those popular experts become stragglers that make everyone else wait. Earlier models like GShard (<a href="https://arxiv.org/abs/2006.16668">GShard</a>) and Switch Transformer (<a href="https://arxiv.org/abs/2101.03961">Switch Transformers</a>) tried to fix this with an auxiliary load-balancing loss. It does stop the collapse, but its gradients fight the language modeling objective, and that costs quality.</p>
 <p>DeepSeek-V3 sidesteps that tradeoff with <strong>auxiliary-loss-free load balancing</strong> (<a href="https://arxiv.org/abs/2408.15664">Wang et al., 2024</a>). As we saw in Section 1.2, the bias <span class="math-inline">\(b_i\)</span> only shifts which experts win the top-8 slots, and it never changes the output weights. Every bias starts at <span class="math-inline">\(0\)</span>. After each batch, an overloaded expert's bias goes down by <span class="math-inline">\(\gamma\)</span>, and an underloaded expert's bias goes up by <span class="math-inline">\(\gamma\)</span>. And this is two-way: a bias keeps dropping while its expert is overloaded, but it climbs back up if traffic later shifts away and that expert becomes underloaded.</p>
-<figure class="figure-anim fig-card" data-anim="Anim. 2">
-<div class="fig-head anim-head">
-<div class="fig-head-text"><span class="fig-label fig-label-anim">Anim. 2</span><p class="fig-title">The bias term balances experts without touching the weights</p></div>
-<div class="anim-controls"><span class="anim-state" aria-hidden="true"><span class="anim-state-dot"></span><span class="anim-state-text">Playing</span></span><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 2 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause animation</span></button></div>
-</div>
+<figure class="figure-anim" data-anim="Anim. 2">
 <div class="anim-stage">
 <img src="anim1_bias_load_balancing.gif" alt="Anim. 2" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 2 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
 <figcaption>Anim. 2: Illustrative 8-expert view of DeepSeek-V3's bias-balancing rule over 8 steps. Overloaded experts (red) get <strong><span class="math-inline">\(-\gamma\)</span></strong> and underloaded experts (teal) get <strong><span class="math-inline">\(+\gamma\)</span></strong>, so a bias can move both down and up. E2's bias drops early and then climbs back once E2 becomes underloaded, while E8's bias rises first and then falls. Loads settle near the 12.5% uniform target without touching the gating weights.</figcaption>
 </figure>
 <details class="toggle">
@@ -391,28 +368,20 @@ $$</div>
 <li><strong>Sharded across GPUs via Expert Parallelism (EP):</strong> the 256 routed experts are split across GPUs. In DeepSeek-V3 pretraining (EP64 across 8 nodes of 8 GPUs), each GPU holds 4 routed experts.</li>
 </ul>
 <p>Because a token's top-8 chosen experts mostly live on other GPUs, every MoE layer has to run a three-step dance: an <strong>All-to-All dispatch</strong> that ships tokens over <strong>NVLink</strong> within a node and <strong>InfiniBand</strong> across nodes, local SwiGLU compute on the destination GPUs (while the local shared expert runs on the home GPU), and an <strong>All-to-All combine</strong> that sends the weighted outputs back.</p>
-<figure class="fig-card">
-<div class="fig-head"><span class="fig-label">Fig. 4</span><p class="fig-title">Where everything lives on GPUs in DeepSeek-V3</p></div>
+<figure>
 <img src="fig4_gpu_memory_layout.png" alt="Fig. 4" loading="lazy" decoding="async">
 <figcaption>Fig. 4: Where everything lives on GPUs in DeepSeek-V3 (EP64 across 8 nodes of 8 GPUs). Attention, layer norms, the router, and the shared expert are replicated on every GPU, while the 256 routed experts are sharded at 4 experts per GPU.</figcaption>
 </figure>
-<figure class="figure-anim fig-card" data-anim="Anim. 3">
-<div class="fig-head anim-head">
-<div class="fig-head-text"><span class="fig-label fig-label-anim">Anim. 3</span><p class="fig-title">Multi-expert Top-2 All-to-All dispatch and combine across 4 GPUs</p></div>
-<div class="anim-controls"><span class="anim-state" aria-hidden="true"><span class="anim-state-dot"></span><span class="anim-state-text">Playing</span></span><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 3 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause animation</span></button></div>
-</div>
+<figure class="figure-anim" data-anim="Anim. 3">
 <div class="anim-stage">
 <img src="anim3_expert_parallelism.gif" alt="Anim. 3" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 3 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
 <figcaption>Anim. 3: Multi-expert Top-2 All-to-All dispatch and combine across 4 GPUs (2 nodes). Token t on GPU 0 runs its local router and shared expert, dispatches copies simultaneously to E3 on GPU 1 (over NVLink) and E7 on GPU 3 (over InfiniBand), runs local SwiGLU compute, and combines the weighted outputs back on GPU 0.</figcaption>
 </figure>
 <p><strong>Bottleneck 1: Inference (specifically token-by-token decode) and HBM memory bandwidth.</strong> In serving, generating one output token at a time is called <strong>decode</strong>, and that is where GPU memory bandwidth (HBM) becomes the wall. GPU compute units (Tensor Cores) are much faster than HBM bandwidth, so to keep Tensor Cores busy, every weight matrix we stream out of HBM needs to multiply many tokens at once.</p>
 <p>Compare a 37B dense model against DeepSeek-V3 (671B total, 37B active). At Batch = 1, both models read about 37B weights from memory, though DeepSeek-V3 still needs far more VRAM just to hold all 671B weights. Bump the batch size to 32, and the two models split completely. The dense model loads its 37B weights once and reuses them across all 32 tokens. In DeepSeek-V3, those 32 tokens fan out across roughly 163 of the 256 experts, so the cluster streams over <strong>400B weights</strong> from HBM while each loaded expert only multiplies about 1.6 tokens on average. As the LatentMoE paper shows on GB200 (<a href="https://arxiv.org/abs/2601.18089">arXiv:2601.18089</a>), low-latency decode ends up severely memory-bound, spending most of its time fetching expert weights instead of doing math.</p>
-<aside class="stat-callout">
-<p class="stat-figure">37B <span class="stat-arrow">&rarr;</span> 400B+</p>
-<p class="stat-text">weights read from memory in one decode step, going from batch 1 to batch 32, for the same 37B of active compute.</p>
-</aside>
 <details class="toggle">
 <summary><strong>Primer: HBM bandwidth, arithmetic intensity, and the ridge point</strong></summary>
 <div class="toggle-body">
@@ -433,25 +402,17 @@ $$</div>
 <p>Across all 58 MoE layers, touching ~163 routed experts per layer means streaming roughly <strong>420B to 430B</strong> parameters from HBM (including attention, shared experts, and the 3 dense layers), while each hit expert only multiplies about 1.6 tokens on average.</p>
 </div>
 </details>
-<figure class="figure-anim fig-card" data-anim="Anim. 4">
-<div class="fig-head anim-head">
-<div class="fig-head-text"><span class="fig-label fig-label-anim">Anim. 4</span><p class="fig-title">Dense (37B) vs MoE (671B, 37B active) during decode</p></div>
-<div class="anim-controls"><span class="anim-state" aria-hidden="true"><span class="anim-state-dot"></span><span class="anim-state-text">Playing</span></span><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 4 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause animation</span></button></div>
-</div>
+<figure class="figure-anim" data-anim="Anim. 4">
 <div class="anim-stage">
 <img src="anim4_dense_vs_moe_decode.gif" alt="Anim. 4" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 4 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
 <figcaption>Anim. 4: Dense (37B) vs DeepSeek-V3 MoE (671B total, 37B active) during decode from Batch = 1 to 32. Dense loads its 37B weights once and reuses them across the batch; MoE fans out across ~163/256 experts, streaming ~421B weights from HBM at ~1.6 tokens per expert.</figcaption>
 </figure>
 <p><strong>Bottleneck 2: All-to-All communication (in both training and multi-GPU inference).</strong> Whenever experts are sharded across GPUs, every MoE layer pays for All-to-All dispatch and combine, and that happens in <strong>both training and multi-GPU inference</strong>. In <strong>training</strong>, batches are large enough to keep Tensor Cores fed, so inter-node NVLink and InfiniBand bandwidth and latency take over as the main bottleneck. In <strong>multi-GPU inference</strong>, latency-sensitive decode pays both costs at once: HBM weight-loading on each GPU plus All-to-All dispatch and combine latency across GPUs (which is why DeepSeek-V3's serving stack also uses large EP, FP8 dispatch, and micro-batch overlap).</p>
 <p>The byte traffic adds up fast. In DeepSeek-V3, each token gets routed to 8 experts and its outputs come back, carrying a 7168-wide vector each way. Even in FP8, that is <strong>56 KB per token each way</strong> per MoE layer (112 KB in BF16), repeated across 58 MoE layers. DeepSeek-V3 keeps that interconnect traffic from stalling GPUs with three practical choices: node-limited routing (at most 4 of 8 nodes per token), FP8 dispatch, and overlapping communication with compute using DualPipe (<a href="https://arxiv.org/abs/2412.19437">arXiv:2412.19437</a>).</p>
-<aside class="stat-callout">
-<p class="stat-figure">56 KB</p>
-<p class="stat-text">per token, each way, at every one of the 58 MoE layers in FP8. BF16 doubles it.</p>
-</aside>
-<figure class="fig-card">
-<div class="fig-head"><span class="fig-label">Fig. 5</span><p class="fig-title">How DeepSeek-V3 keeps All-to-All from stalling GPUs</p></div>
+<figure>
 <img src="fig5_comm_overlap_dualpipe.png" alt="Fig. 5" loading="lazy" decoding="async">
 <figcaption>Fig. 5: How DeepSeek-V3 keeps All-to-All from stalling GPUs. Left: node-limited routing restricts each token's top-8 experts to at most M = 4 of 8 nodes, capping cross-node InfiniBand hops. Right: DualPipe overlaps All-to-All dispatch and combine for one micro-batch with Attention and MoE compute for another.</figcaption>
 </figure>
@@ -502,17 +463,12 @@ $$</div>
 <div class="math-display">$$
 \ell\text{-MoE}(x) := W_{\uparrow} \left( \sum_{i \in \mathcal{T}_{K', N'}} p'_i E_i(W_{\downarrow} x; \ell) \right) + \sum_{j=N'+1}^{N'+S} E_j(x; d)
 $$</div>
-<aside class="in-words"><span class="in-words-label">In words</span><p>Shrink the token, run the chosen latent experts on the small version, add them up and project the sum back to full width, then add the shared experts, which never left full width.</p></aside>
 <ul>
 <li>The <strong>efficiency variant</strong> lets each token run the same number of experts as before (<span class="math-inline">\(K' = K\)</span>). Each of those experts is narrower, so the token does less work, and the saved parameters go into a bigger pool of experts (<span class="math-inline">\(N' = \alpha N\)</span>).</li>
 <li>The <strong>accuracy variant</strong> spends that saving differently. Each token runs about <span class="math-inline">\(\alpha\)</span> times more experts (<span class="math-inline">\(K' = \alpha K\)</span>), drawn from the same bigger pool (<span class="math-inline">\(N' = \alpha N\)</span>). Because each expert is narrower, running more of them can stay close to the original compute, and the extra combinations are what buy the accuracy.</li>
 </ul>
 <p>This also fits the GPU memory layout from Section 1.5. <span class="math-inline">\(W_{\downarrow}\)</span> and <span class="math-inline">\(W_{\uparrow}\)</span> are replicated on every GPU, just like the router and the shared expert. So each GPU compresses its tokens before the All-to-All dispatch, and expands the combined result back to width <span class="math-inline">\(d\)</span> only after the All-to-All combine.</p>
 <p>NVIDIA's <strong>Nemotron 3 Super (120B-A12B)</strong> (<a href="https://arxiv.org/abs/2601.18089">LatentMoE</a>) shows how clean the payoff is. Compressing tokens 4x (<span class="math-inline">\(d = 4096 \to \ell = 1024\)</span>) leaves total layer parameters basically the same, while cutting both per-expert weight loads and NVLink dispatch packets by <strong>4x</strong>.</p>
-<aside class="stat-callout">
-<p class="stat-figure">4&times; <span class="stat-small">smaller</span></p>
-<p class="stat-text">packets and per-expert weight loads in Nemotron 3 Super, at basically the same total parameter count.</p>
-</aside>
 <details class="toggle">
 <summary><strong>Worked math: Nemotron 3 Super (120B-A12B) parameter breakdown</strong></summary>
 <div class="toggle-body">
@@ -524,15 +480,12 @@ $$</div>
 </ul>
 </div>
 </details>
-<figure class="figure-anim fig-card" data-anim="Anim. 5">
-<div class="fig-head anim-head">
-<div class="fig-head-text"><span class="fig-label fig-label-anim">Anim. 5</span><p class="fig-title">Where the LatentMoE projections sit</p></div>
-<div class="anim-controls"><span class="anim-state" aria-hidden="true"><span class="anim-state-dot"></span><span class="anim-state-text">Playing</span></span><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 5 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause animation</span></button></div>
-</div>
+<figure class="figure-anim" data-anim="Anim. 5">
 <div class="anim-stage">
 <img src="anim5_latent_projection_placement.gif" alt="Anim. 5" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 5 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
 <figcaption>Anim. 5: Where the LatentMoE projections sit. <strong><span class="math-inline">\(W_{\downarrow}\)</span></strong> and <strong><span class="math-inline">\(W_{\uparrow}\)</span></strong> are copied onto every GPU, like the router and the shared expert. The home GPU compresses the token from <strong><span class="math-inline">\(d = 4096\)</span></strong> to <strong><span class="math-inline">\(\ell = 1024\)</span></strong>, dispatches that latent vector to the expert GPU, and expands the combined latent result back to <strong><span class="math-inline">\(d = 4096\)</span></strong> after combine. Fig. 6 shows the layer diagram; this animation shows which GPU holds the projections.</figcaption>
 </figure>
 <p>In controlled ablations at 95B total / 8B active, trained on 300B tokens (Table 3 of the paper), <span class="math-inline">\(\ell\text{-MoE}_{\mathrm{acc}}\)</span> beat the standard MoE baseline on every reported benchmark. This table is the paper's controlled ablation; the 120B to 2.8T releases below are the real-world 100B+ adoption.</p>
@@ -592,8 +545,7 @@ $$</div>
 </ul>
 </div>
 </details>
-<figure class="fig-card">
-<div class="fig-head"><span class="fig-label">Fig. 6</span><p class="fig-title">Standard MoE vs LatentMoE</p></div>
+<figure>
 <img src="fig3_latent_moe_and_variants.png" alt="Fig. 6" loading="lazy" decoding="async">
 <figcaption>Fig. 6: Standard MoE (top) dispatches the full hidden vector. LatentMoE (bottom) projects tokens to width <strong><span class="math-inline">\(\ell = d / \alpha\)</span></strong> before the routed experts, cutting dispatch bytes and expert weights. Used in Kimi K3, Muse Spark Open, and Nemotron 3 Super.</figcaption>
 </figure>
@@ -766,8 +718,7 @@ $$</div>
 </div>
 </details>
 <p>How to read Fig. 7: each point is one model, the x-axis is total parameters, the y-axis is active parameters per token, and each dashed diagonal is a constant total/active ratio.</p>
-<figure class="fig-card">
-<div class="fig-head"><span class="fig-label">Fig. 7</span><p class="fig-title">Sparsity frontier: total vs active parameters</p></div>
+<figure>
 <img src="fig7_frontier_moe_landscape_mai.png" alt="Fig. 7" loading="lazy" decoding="async">
 <figcaption>Fig. 7: Total vs active parameters (log-log) across 21 famous 100B+ MoEs. Dashed lines show constant total/active ratios. Added models, including Nemotron 3 Super (120B / 12B), Step 3.5 Flash (196B / 11B), MiniMax-M2.5 (230B / 10B), DeepSeek-V4-Flash (284B / 13B), MiMo-V2.5 (310B / 15B), Qwen3.5-397B (397B / 17B), MiniMax M3 (428B / 23B), Nemotron 3 Ultra (550B / 55B), and Ling 3.3 Flash (560B / 25B), use total and active counts from <a href="https://sebastianraschka.com/llm-architecture-gallery/">Sebastian Raschka's LLM Architecture Gallery</a>. MAI Base 2 is still 2.8T / 80B, and it is colored as LatentMoE because the Microsoft AI report lists a MoE down projection of 4096 and says the shared expert is not down/up projected.</figcaption>
 </figure>
@@ -912,6 +863,6 @@ class DeepSeekV3MoELayer(nn.Module):
     <script defer src="../../static/katex/katex.min.js"></script>
     <script defer src="../../static/katex/auto-render.min.js"></script>
     <script defer src="../../static/js/math.js"></script>
-    <script defer src="../../static/js/anim-controls.js?v=5"></script>
+    <script defer src="../../static/js/anim-controls.js?v=6"></script>
 </body>
 </html>
