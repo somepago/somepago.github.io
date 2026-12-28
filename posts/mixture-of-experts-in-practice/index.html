@@ -7,7 +7,7 @@
     <meta name="description" content="Notes on how Mixture of Experts models actually work: DeepSeek-V3's sparse experts, sigmoid routing, auxiliary-loss-free load balancing, systems bottlenecks, and LatentMoE and other post-V3 variants.">
     <link rel="icon" href="../../favicons/favicon.ico">
     <link rel="stylesheet" href="../../style.css">
-    <link rel="stylesheet" href="../../blog.css?v=6">
+    <link rel="stylesheet" href="../../blog.css?v=7">
     <link rel="stylesheet" href="../../static/katex/katex.min.css">
 </head>
 <body class="notion-blog moe-proto">
@@ -175,7 +175,7 @@ $$</div>
 <img src="anim5_router_topk_pipeline.gif" alt="Anim. 1" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
-<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 1 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 1 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button><input type="range" class="anim-scrub" min="0" max="1000" value="0" step="1" aria-label="Anim. 1 timeline" disabled></div>
 <figcaption>Anim. 1: Toy 4-expert, top-2 slice of a DeepSeek-style router. Bias <strong><span class="math-inline">\(b_i\)</span></strong> chooses who runs (swapping E1 out for E3), while final gating weights always come from the unbiased sigmoid affinities <strong><span class="math-inline">\(s_i\)</span></strong>.</figcaption>
 </figure>
 <h3 id="1-3-fine-grained-and-shared-experts">1.3 Fine-grained and shared experts</h3>
@@ -232,7 +232,7 @@ $$</div>
 <img src="anim1_bias_load_balancing.gif" alt="Anim. 2" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
-<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 2 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 2 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button><input type="range" class="anim-scrub" min="0" max="1000" value="0" step="1" aria-label="Anim. 2 timeline" disabled></div>
 <figcaption>Anim. 2: Illustrative 8-expert view of DeepSeek-V3's bias-balancing rule over 8 steps. Overloaded experts (red) get <strong><span class="math-inline">\(-\gamma\)</span></strong> and underloaded experts (teal) get <strong><span class="math-inline">\(+\gamma\)</span></strong>, so a bias can move both down and up. E2's bias drops early and then climbs back once E2 becomes underloaded, while E8's bias rises first and then falls. Loads settle near the 12.5% uniform target without touching the gating weights.</figcaption>
 </figure>
 <details class="toggle">
@@ -377,7 +377,7 @@ $$</div>
 <img src="anim3_expert_parallelism.gif" alt="Anim. 3" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
-<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 3 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 3 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button><input type="range" class="anim-scrub" min="0" max="1000" value="0" step="1" aria-label="Anim. 3 timeline" disabled></div>
 <figcaption>Anim. 3: Multi-expert Top-2 All-to-All dispatch and combine across 4 GPUs (2 nodes). Token t on GPU 0 runs its local router and shared expert, dispatches copies simultaneously to E3 on GPU 1 (over NVLink) and E7 on GPU 3 (over InfiniBand), runs local SwiGLU compute, and combines the weighted outputs back on GPU 0.</figcaption>
 </figure>
 <p><strong>Bottleneck 1: Inference (specifically token-by-token decode) and HBM memory bandwidth.</strong> In serving, generating one output token at a time is called <strong>decode</strong>, and that is where GPU memory bandwidth (HBM) becomes the wall. GPU compute units (Tensor Cores) are much faster than HBM bandwidth, so to keep Tensor Cores busy, every weight matrix we stream out of HBM needs to multiply many tokens at once.</p>
@@ -407,7 +407,7 @@ $$</div>
 <img src="anim4_dense_vs_moe_decode.gif" alt="Anim. 4" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
-<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 4 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 4 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button><input type="range" class="anim-scrub" min="0" max="1000" value="0" step="1" aria-label="Anim. 4 timeline" disabled></div>
 <figcaption>Anim. 4: Dense (37B) vs DeepSeek-V3 MoE (671B total, 37B active) during decode from Batch = 1 to 32. Dense loads its 37B weights once and reuses them across the batch; MoE fans out across ~163/256 experts, streaming ~421B weights from HBM at ~1.6 tokens per expert.</figcaption>
 </figure>
 <p><strong>Bottleneck 2: All-to-All communication (in both training and multi-GPU inference).</strong> Whenever experts are sharded across GPUs, every MoE layer pays for All-to-All dispatch and combine, and that happens in <strong>both training and multi-GPU inference</strong>. In <strong>training</strong>, batches are large enough to keep Tensor Cores fed, so inter-node NVLink and InfiniBand bandwidth and latency take over as the main bottleneck. In <strong>multi-GPU inference</strong>, latency-sensitive decode pays both costs at once: HBM weight-loading on each GPU plus All-to-All dispatch and combine latency across GPUs (which is why DeepSeek-V3's serving stack also uses large EP, FP8 dispatch, and micro-batch overlap).</p>
@@ -485,7 +485,7 @@ $$</div>
 <img src="anim5_latent_projection_placement.gif" alt="Anim. 5" loading="lazy" decoding="async">
 <canvas class="anim-freeze" aria-hidden="true" hidden></canvas>
 </div>
-<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 5 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button></div>
+<div class="anim-toolbar"><button type="button" class="anim-toggle" aria-pressed="false" aria-label="Pause Anim. 5 animation"><span class="anim-toggle-icon" aria-hidden="true"></span><span class="anim-toggle-label">Pause</span></button><input type="range" class="anim-scrub" min="0" max="1000" value="0" step="1" aria-label="Anim. 5 timeline" disabled></div>
 <figcaption>Anim. 5: Where the LatentMoE projections sit. <strong><span class="math-inline">\(W_{\downarrow}\)</span></strong> and <strong><span class="math-inline">\(W_{\uparrow}\)</span></strong> are copied onto every GPU, like the router and the shared expert. The home GPU compresses the token from <strong><span class="math-inline">\(d = 4096\)</span></strong> to <strong><span class="math-inline">\(\ell = 1024\)</span></strong>, dispatches that latent vector to the expert GPU, and expands the combined latent result back to <strong><span class="math-inline">\(d = 4096\)</span></strong> after combine. Fig. 6 shows the layer diagram; this animation shows which GPU holds the projections.</figcaption>
 </figure>
 <p>In controlled ablations at 95B total / 8B active, trained on 300B tokens (Table 3 of the paper), <span class="math-inline">\(\ell\text{-MoE}_{\mathrm{acc}}\)</span> beat the standard MoE baseline on every reported benchmark. This table is the paper's controlled ablation; the 120B to 2.8T releases below are the real-world 100B+ adoption.</p>
@@ -863,6 +863,6 @@ class DeepSeekV3MoELayer(nn.Module):
     <script defer src="../../static/katex/katex.min.js"></script>
     <script defer src="../../static/katex/auto-render.min.js"></script>
     <script defer src="../../static/js/math.js"></script>
-    <script defer src="../../static/js/anim-controls.js?v=6"></script>
+    <script defer src="../../static/js/anim-controls.js?v=7"></script>
 </body>
 </html>
