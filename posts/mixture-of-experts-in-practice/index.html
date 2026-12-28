@@ -7,7 +7,7 @@
     <meta name="description" content="Notes on how Mixture of Experts models actually work: DeepSeek-V3's sparse experts, sigmoid routing, auxiliary-loss-free load balancing, systems bottlenecks, and LatentMoE and other post-V3 variants.">
     <link rel="icon" href="../../favicons/favicon.ico">
     <link rel="stylesheet" href="../../style.css">
-    <link rel="stylesheet" href="../../blog.css">
+    <link rel="stylesheet" href="../../blog.css?v=4">
     <link rel="stylesheet" href="../../static/katex/katex.min.css">
 </head>
 <body class="notion-blog">
@@ -575,6 +575,9 @@ $$</div>
 <p><strong>Core idea:</strong> Across famous 100B+ open-weight MoEs, labs still differ on shared experts, dispatch width, balancing scope, and how many early layers stay dense.</p>
 </div>
 </aside>
+<details class="toggle">
+<summary><strong>Table: Frontier open-weight MoE comparison (2025 to 2026)</strong></summary>
+<div class="toggle-body">
 <p>How to read the table: each row is one model. <strong>Ratio</strong> is total parameters divided by active parameters per token (higher means sparser), and <strong>Experts</strong> is routed plus shared (<code>+ 0</code> means no shared expert).</p>
 <table>
 <thead>
@@ -712,6 +715,8 @@ $$</div>
 </tr>
 </tbody>
 </table>
+</div>
+</details>
 <p>How to read Fig. 7: each point is one model, the x-axis is total parameters, the y-axis is active parameters per token, and each dashed diagonal is a constant total/active ratio.</p>
 <figure>
 <img src="fig7_frontier_moe_landscape_mai.png" alt="Fig. 7" loading="lazy" decoding="async">
@@ -858,6 +863,6 @@ class DeepSeekV3MoELayer(nn.Module):
     <script defer src="../../static/katex/katex.min.js"></script>
     <script defer src="../../static/katex/auto-render.min.js"></script>
     <script defer src="../../static/js/math.js"></script>
-    <script defer src="../../static/js/anim-controls.js"></script>
+    <script defer src="../../static/js/anim-controls.js?v=4"></script>
 </body>
 </html>
