@@ -1347,3 +1347,425 @@ body.notion-blog .post-content figure.figure-anim .anim-stage canvas.anim-freeze
     body.notion-blog .post-content .callout-section { padding: 0.9rem 1rem; }
     body.notion-blog .post-content .callout-section .callout-body p { font-size: 1rem; }
 }
+
+
+/* ================================================================== */
+/* MoE prototype elements (branch design/moe-prototype-elements)       */
+/* Scoped to body.notion-blog.moe-proto (the MoE post only).           */
+/* Editorial pairing: Fraunces headings/titles, Source Serif 4 body,   */
+/* JetBrains Mono labels. Royal red accent kept (#9E1B32 / #F47C91).   */
+/* ================================================================== */
+
+@font-face {
+    font-family: 'Fraunces';
+    src: url('static/fonts/Fraunces-latin.woff2') format('woff2');
+    font-weight: 400 700;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Fraunces';
+    src: url('static/fonts/Fraunces-Italic-latin.woff2') format('woff2');
+    font-weight: 400 600;
+    font-style: italic;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Source Serif 4';
+    src: url('static/fonts/SourceSerif4-latin.woff2') format('woff2');
+    font-weight: 400 700;
+    font-style: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Source Serif 4';
+    src: url('static/fonts/SourceSerif4-Italic-latin.woff2') format('woff2');
+    font-weight: 400 600;
+    font-style: italic;
+    font-display: swap;
+}
+
+body.notion-blog.moe-proto {
+    --serif-display: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+    --serif-body: 'Source Serif 4', 'Iowan Old Style', Georgia, 'Times New Roman', serif;
+    --paper: #FBFAF7;
+    --paper-edge: #E6E1DA;
+    --ink: #1F1C1A;
+}
+
+/* Body text in a readable text serif */
+body.notion-blog.moe-proto .post-content {
+    font-family: var(--serif-body);
+    font-size: 1.125rem;
+    line-height: 1.72;
+    font-optical-sizing: auto;
+}
+body.notion-blog.moe-proto .post-content li { line-height: 1.68; }
+
+/* Headings in Fraunces */
+body.notion-blog.moe-proto .post-header h1,
+body.notion-blog.moe-proto .post-content h2,
+body.notion-blog.moe-proto .post-content h3,
+body.notion-blog.moe-proto .post-content h4 {
+    font-family: var(--serif-display);
+    font-optical-sizing: auto;
+    font-variation-settings: 'SOFT' 30;
+}
+body.notion-blog.moe-proto .post-header h1 {
+    font-size: 3.15rem;
+    font-weight: 600;
+    letter-spacing: -0.018em;
+    line-height: 1.08;
+}
+body.notion-blog.moe-proto .post-content h2 {
+    font-size: 2rem;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    line-height: 1.2;
+}
+body.notion-blog.moe-proto .post-content h3 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.006em;
+    line-height: 1.28;
+}
+body.notion-blog.moe-proto .post-header { border-bottom: 1px solid var(--border-strong); }
+body.notion-blog.moe-proto .post-meta .post-author { color: var(--heading); font-weight: 600; }
+
+/* Tag pills: quiet outlined editorial chips */
+body.notion-blog.moe-proto .post-tags .tag {
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    color: var(--text-muted);
+    padding: 0.12rem 0.62rem;
+    font-size: 0.7rem;
+}
+body.notion-blog.moe-proto .post-tags .tag::before { color: var(--accent); opacity: 0.8; }
+
+/* Hero image framed like the figure cards */
+body.notion-blog.moe-proto .post-hero img {
+    border: 1px solid var(--paper-edge);
+    border-radius: 10px;
+}
+
+/* Contents box: calm paper panel with mono label */
+body.notion-blog.moe-proto .distill-toc {
+    background: var(--paper);
+    border-left: 0;
+    border-radius: 10px;
+    box-shadow: inset 0 0 0 1px var(--paper-edge);
+}
+body.notion-blog.moe-proto .post-content .distill-toc h2 {
+    font-family: var(--notion-mono);
+    font-size: 0.78rem;
+    text-transform: uppercase;
+}
+body.notion-blog.moe-proto .distill-toc a { font-family: var(--serif-body); }
+
+/* "The short version" summary card */
+body.notion-blog.moe-proto .short-version {
+    background: var(--paper);
+    border: 1px solid var(--paper-edge);
+    border-top: 3px solid var(--accent);
+    border-radius: 4px 4px 12px 12px;
+    padding: 1.3rem 1.6rem 0.6rem;
+    margin: 2.2rem 0 2rem;
+}
+body.notion-blog.moe-proto .post-content .short-version h2 {
+    margin-top: 0;
+    font-size: 1.7rem;
+}
+body.notion-blog.moe-proto .short-version ol { padding-left: 1.4rem; }
+body.notion-blog.moe-proto .short-version li { margin-bottom: 0.7rem; padding-left: 0.25rem; }
+body.notion-blog.moe-proto .short-version li::marker {
+    font-family: var(--notion-mono);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+/* Section "Core idea" callouts */
+body.notion-blog.moe-proto .post-content .callout-section {
+    background: var(--paper);
+    border: 1px solid var(--paper-edge);
+    border-left: 4px solid var(--accent);
+    border-radius: 0 10px 10px 0;
+}
+body.notion-blog.moe-proto .post-content .callout-section .callout-body p {
+    font-family: var(--serif-body);
+    font-size: 1.1rem;
+}
+
+/* Figure & animation cards */
+body.notion-blog.moe-proto .post-content figure.fig-card {
+    margin: 2.2rem 0;
+    padding: 0;
+    border: 1px solid var(--paper-edge);
+    border-radius: 12px;
+    background: var(--bg);
+    overflow: hidden;
+}
+body.notion-blog.moe-proto .post-content figure.fig-card .fig-head {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.8rem;
+    padding: 0.85rem 1.15rem 0.8rem;
+    background: var(--paper);
+    border-bottom: 1px solid var(--paper-edge);
+}
+body.notion-blog.moe-proto .fig-label {
+    flex: none;
+    font-family: var(--notion-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    padding: 0.14rem 0.6rem;
+    line-height: 1.4;
+    white-space: nowrap;
+}
+body.notion-blog.moe-proto .fig-label-anim {
+    color: #fff;
+    background: var(--accent);
+    border-color: var(--accent);
+}
+body.notion-blog.moe-proto .fig-title {
+    margin: 0;
+    font-family: var(--serif-display);
+    font-optical-sizing: auto;
+    font-size: 1.22rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--heading);
+    letter-spacing: -0.004em;
+}
+body.notion-blog.moe-proto .post-content figure.fig-card > img,
+body.notion-blog.moe-proto .post-content figure.fig-card .anim-stage img {
+    display: block;
+    width: 100%;
+    border-radius: 0;
+    border: 0;
+}
+body.notion-blog.moe-proto .post-content figure.fig-card > figcaption {
+    margin: 0;
+    padding: 0.8rem 1.15rem 0.95rem;
+    border-top: 1px solid var(--paper-edge);
+    background: var(--paper);
+    font-family: var(--serif-body);
+    font-size: 0.95rem;
+    line-height: 1.55;
+    text-align: left;
+}
+
+/* Animation header bar with prominent Pause / Play */
+body.notion-blog.moe-proto .post-content figure.figure-anim .anim-head {
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+    gap: 0.8rem 1rem;
+    padding: 0.75rem 0.9rem 0.75rem 1.15rem;
+}
+body.notion-blog.moe-proto .anim-head .fig-head-text {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.3rem 0.75rem;
+    min-width: 0;
+}
+body.notion-blog.moe-proto .anim-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    flex: none;
+}
+body.notion-blog.moe-proto .anim-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    font-family: var(--notion-mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+body.notion-blog.moe-proto .anim-state-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #2E8B57;
+    box-shadow: 0 0 0 3px rgba(46, 139, 87, 0.16);
+}
+body.notion-blog.moe-proto figure.is-paused .anim-state-dot {
+    background: var(--text-faint);
+    box-shadow: none;
+    border-radius: 2px;
+}
+body.notion-blog.moe-proto .post-content .anim-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    min-height: 44px;
+    min-width: 168px;
+    padding: 0.55rem 1.15rem;
+    border-radius: 999px;
+    border: 2px solid var(--accent);
+    background: var(--accent);
+    color: #fff;
+    font-family: var(--notion-mono);
+    font-size: 0.86rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(60, 10, 20, 0.18), 0 4px 12px rgba(158, 27, 50, 0.18);
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+}
+body.notion-blog.moe-proto .post-content .anim-toggle:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+body.notion-blog.moe-proto .post-content .anim-toggle:active { transform: translateY(1px); }
+body.notion-blog.moe-proto .post-content .anim-toggle:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 3px;
+}
+/* Paused: outlined button inviting "Play animation" */
+body.notion-blog.moe-proto .post-content .anim-toggle[aria-pressed="true"] {
+    background: var(--bg);
+    color: var(--accent);
+    box-shadow: none;
+}
+body.notion-blog.moe-proto .post-content .anim-toggle[aria-pressed="true"]:hover {
+    background: var(--accent-soft);
+}
+body.notion-blog.moe-proto .post-content .anim-toggle-icon { width: 0.8rem; height: 0.85rem; }
+body.notion-blog.moe-proto .post-content .anim-toggle-icon::before,
+body.notion-blog.moe-proto .post-content .anim-toggle-icon::after { width: 0.24rem; }
+/* Big stat callouts */
+body.notion-blog.moe-proto .stat-callout {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.4rem 1.5rem;
+    margin: 1.8rem 0;
+    padding: 1.1rem 1.4rem;
+    border-top: 1px solid var(--paper-edge);
+    border-bottom: 1px solid var(--paper-edge);
+}
+body.notion-blog.moe-proto .stat-callout .stat-figure {
+    margin: 0;
+    font-family: var(--serif-display);
+    font-optical-sizing: auto;
+    font-size: 2.5rem;
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    color: var(--accent);
+    white-space: nowrap;
+    font-variant-numeric: lining-nums;
+}
+body.notion-blog.moe-proto .stat-figure .stat-arrow {
+    color: var(--text-faint);
+    font-weight: 400;
+    padding: 0 0.1em;
+}
+body.notion-blog.moe-proto .stat-figure sup { font-size: 0.55em; }
+body.notion-blog.moe-proto .stat-figure .stat-small { font-size: 0.6em; font-weight: 500; }
+body.notion-blog.moe-proto .stat-callout .stat-text {
+    margin: 0;
+    font-family: var(--serif-body);
+    font-size: 1.02rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+    padding-left: 1.4rem;
+    border-left: 1px solid var(--paper-edge);
+}
+
+/* "In words" plain-English equation notes */
+body.notion-blog.moe-proto .in-words {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.2rem 0.9rem;
+    align-items: baseline;
+    margin: -0.3rem 0 1.5rem;
+    padding: 0.7rem 1rem;
+    background: var(--paper);
+    border-left: 3px solid var(--border-strong);
+    border-radius: 0 8px 8px 0;
+}
+body.notion-blog.moe-proto .in-words-label {
+    font-family: var(--notion-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+    white-space: nowrap;
+}
+body.notion-blog.moe-proto .in-words p {
+    margin: 0;
+    font-family: var(--serif-body);
+    font-size: 1rem;
+    line-height: 1.55;
+    color: var(--text);
+}
+
+/* Toggles and code keep mono labels but body follows serif */
+body.notion-blog.moe-proto .post-content details.toggle summary { font-family: var(--serif-body); }
+
+/* Dark mode */
+@media (prefers-color-scheme: dark) {
+    body.notion-blog.moe-proto {
+        --paper: #211E1F;
+        --paper-edge: #3A3335;
+        --ink: #F0EFED;
+    }
+    body.notion-blog.moe-proto .fig-label-anim { color: #1A1214; }
+    body.notion-blog.moe-proto .post-content .anim-toggle { color: #1A1214; box-shadow: none; }
+    body.notion-blog.moe-proto .post-content .anim-toggle:hover { color: #1A1214; }
+    body.notion-blog.moe-proto .post-content .anim-toggle[aria-pressed="true"] { color: var(--accent); background: transparent; }
+    body.notion-blog.moe-proto .post-content .anim-toggle[aria-pressed="true"]:hover { background: var(--accent-soft); }
+    body.notion-blog.moe-proto .anim-state-dot { background: #5DBE86; }
+    body.notion-blog.moe-proto figure.is-paused .anim-state-dot { background: var(--text-faint); }
+}
+
+@media (max-width: 640px) {
+    body.notion-blog.moe-proto .post-header h1 { font-size: 2.3rem; }
+    body.notion-blog.moe-proto .post-content { font-size: 1.0625rem; }
+    body.notion-blog.moe-proto .post-content h2 { font-size: 1.65rem; }
+    body.notion-blog.moe-proto .post-content h3 { font-size: 1.32rem; }
+    body.notion-blog.moe-proto .short-version { padding: 1.05rem 1.05rem 0.4rem; }
+    body.notion-blog.moe-proto .post-content figure.fig-card .fig-head { padding: 0.75rem 0.9rem 0.7rem; }
+    body.notion-blog.moe-proto .fig-title { font-size: 1.1rem; }
+    body.notion-blog.moe-proto .post-content figure.fig-card > figcaption { padding: 0.7rem 0.9rem 0.85rem; }
+    body.notion-blog.moe-proto .post-content figure.figure-anim .anim-head {
+        flex-wrap: wrap;
+        padding: 0.75rem 0.9rem;
+    }
+    body.notion-blog.moe-proto .anim-controls {
+        width: 100%;
+        justify-content: space-between;
+    }
+    body.notion-blog.moe-proto .post-content .anim-toggle {
+        flex: 1 1 auto;
+        min-height: 46px;
+        font-size: 0.9rem;
+    }
+    body.notion-blog.moe-proto .stat-callout {
+        grid-template-columns: 1fr;
+        gap: 0.45rem;
+        padding: 0.95rem 0.2rem;
+    }
+    body.notion-blog.moe-proto .stat-callout .stat-figure { font-size: 2.15rem; }
+    body.notion-blog.moe-proto .stat-callout .stat-text {
+        padding-left: 0;
+        border-left: 0;
+    }
+    body.notion-blog.moe-proto .in-words { grid-template-columns: 1fr; gap: 0.15rem; }
+}

@@ -8,6 +8,7 @@
         var btn = fig.querySelector('.anim-toggle');
         if (!img || !canvas || !btn) return;
         var label = btn.querySelector('.anim-toggle-label');
+        var state = fig.querySelector('.anim-state-text');
         var name = fig.getAttribute('data-anim') || 'animation';
 
         function sizeCanvas() {
@@ -33,7 +34,8 @@
             fig.classList.add('is-paused');
             btn.setAttribute('aria-pressed', 'true');
             btn.setAttribute('aria-label', 'Play ' + name + ' animation');
-            if (label) label.textContent = 'Play';
+            if (label) label.textContent = 'Play animation';
+            if (state) state.textContent = 'Paused';
         }
 
         function play() {
@@ -41,7 +43,8 @@
             fig.classList.remove('is-paused');
             btn.setAttribute('aria-pressed', 'false');
             btn.setAttribute('aria-label', 'Pause ' + name + ' animation');
-            if (label) label.textContent = 'Pause';
+            if (label) label.textContent = 'Pause animation';
+            if (state) state.textContent = 'Playing';
         }
 
         btn.addEventListener('click', function () {
