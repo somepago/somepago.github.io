@@ -1246,3 +1246,104 @@ body.notion-blog .post-content :not(pre) > code { border: 1px solid var(--border
     body.notion-blog .sidenote,
     body.notion-blog .marginnote { box-shadow: inset 0 0 0 1px var(--accent-border); }
 }
+
+/* Section "Core idea" callouts (Notion gray callouts under each subsection heading) */
+body.notion-blog .post-content .callout-section {
+    background: var(--surface);
+    border-left: 3px solid var(--accent);
+    border-radius: 0 8px 8px 0;
+    padding: 1.05rem 1.3rem;
+    margin: 1.1rem 0 1.6rem;
+    gap: 0.85rem;
+}
+body.notion-blog .post-content .callout-section .callout-icon {
+    font-size: 1.2rem;
+    line-height: 1.65;
+}
+body.notion-blog .post-content .callout-section .callout-body p {
+    font-size: 1.06rem;
+    line-height: 1.7;
+    color: var(--heading);
+}
+body.notion-blog .post-content .callout-section .callout-body strong {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+/* Animation Pause / Play controls */
+body.notion-blog .post-content figure.figure-anim .anim-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin: 0 0 0.45rem;
+}
+body.notion-blog .post-content .anim-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--notion-mono);
+    font-size: 0.74rem;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    border-radius: 999px;
+    padding: 0.36rem 0.75rem 0.36rem 0.65rem;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+body.notion-blog .post-content .anim-toggle:hover {
+    border-color: var(--accent);
+}
+body.notion-blog .post-content .anim-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+body.notion-blog .post-content .anim-toggle-icon {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    position: relative;
+}
+/* Pause icon: two bars */
+body.notion-blog .post-content .anim-toggle-icon::before,
+body.notion-blog .post-content .anim-toggle-icon::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    width: 0.2rem;
+    height: 100%;
+    background: currentColor;
+    border-radius: 1px;
+}
+body.notion-blog .post-content .anim-toggle-icon::before { left: 0.08rem; }
+body.notion-blog .post-content .anim-toggle-icon::after { right: 0.08rem; }
+/* Play icon: triangle */
+body.notion-blog .post-content .anim-toggle[aria-pressed="true"] .anim-toggle-icon::before {
+    left: 0.12rem;
+    width: 0;
+    height: 0;
+    background: transparent;
+    border-left: 0.55rem solid currentColor;
+    border-top: 0.35rem solid transparent;
+    border-bottom: 0.35rem solid transparent;
+    border-radius: 0;
+}
+body.notion-blog .post-content .anim-toggle[aria-pressed="true"] .anim-toggle-icon::after { display: none; }
+body.notion-blog .post-content figure.figure-anim .anim-stage {
+    position: relative;
+    line-height: 0;
+}
+body.notion-blog .post-content figure.figure-anim .anim-stage canvas.anim-freeze {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: block;
+    border-radius: inherit;
+}
+body.notion-blog .post-content figure.figure-anim .anim-stage canvas.anim-freeze[hidden] { display: none; }
+
+@media (max-width: 640px) {
+    body.notion-blog .post-content .callout-section { padding: 0.9rem 1rem; }
+    body.notion-blog .post-content .callout-section .callout-body p { font-size: 1rem; }
+}
