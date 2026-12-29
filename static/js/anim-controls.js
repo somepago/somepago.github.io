@@ -3,7 +3,11 @@
    otherwise a small built-in GIF89a/LZW decoder). Frames are drawn onto the
    <canvas> laid over the image, so playback can be paused on the exact frame,
    resumed from it, and scrubbed with the range slider. If decoding fails, the
-   original canvas frame-freeze behaviour on the live GIF is kept. */
+   original canvas frame-freeze behaviour on the live GIF is kept.
+   Day / night: an animation <img> may carry data-light-src and data-dark-src.
+   The frames are decoded from the source matching prefers-color-scheme, and
+   when the scheme changes while the page is open the matching GIF is decoded
+   and swapped in, keeping the current frame index and play/pause state. */
 (function () {
     'use strict';
 
@@ -206,6 +210,24 @@
 
     function normDelay(ms) { return (!ms || ms < 20) ? 100 : ms; }
 
+    var darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    function prefersDark() { return !!(darkQuery && darkQuery.matches); }
+    function themedSrc(img) {
+        var dark = img.getAttribute('data-dark-src');
+        var light = img.getAttribute('data-light-src');
+        if (prefersDark() && dark) return dark;
+        if (!prefersDark() && light) return light;
+        return img.currentSrc || img.getAttribute('src') || img.src;
+    }
+    var themeListeners = [];
+    function onThemeChange() {
+        themeListeners.forEach(function (fn) { fn(); });
+    }
+    if (darkQuery) {
+        if (darkQuery.addEventListener) darkQuery.addEventListener('change', onThemeChange);
+        else if (darkQuery.addListener) darkQuery.addListener(onThemeChange);
+    }
+
     /* ---------- Per-figure controller ---------- */
     function setup(fig) {
         var img = fig.querySelector('.anim-stage img');
@@ -220,6 +242,7 @@
         var frames = null, cum = [], total = 0;
         var index = 0, playing = true, elapsed = 0, lastTs = 0, raf = 0;
         var scrubbing = false, resumeAfterScrub = false;
+        var loadedSrc = null, loadSeq = 0, started = false, failed = false;
 
         function sizeCanvas() {
             var w = img.clientWidth, h = img.clientHeight;
@@ -347,13 +370,23 @@
             draw();
         });
 
+        function setFrames(f) {
+            frames = f;
+            cum = [];
+            total = 0;
+            f.forEach(function (fr) { cum.push(total); total += normDelay(fr.delay); });
+        }
+
         function begin() {
-            decodeGif(img.currentSrc || img.src).then(function (f) {
+            started = true;
+            var seq = ++loadSeq;
+            var url = themedSrc(img);
+            decodeGif(url).then(function (f) {
+                if (seq !== loadSeq) return;
                 if (!f || f.length < 2) throw new Error('single frame');
-                frames = f;
-                cum = [];
-                total = 0;
-                f.forEach(function (fr) { cum.push(total); total += normDelay(fr.delay); });
+                setFrames(f);
+                loadedSrc = url;
+                fig.setAttribute('data-anim-src', url);
                 var ready = function () {
                     sizeCanvas();
                     canvas.hidden = false;
@@ -365,10 +398,58 @@
                 if (img.complete && img.clientWidth) ready();
                 else img.addEventListener('load', ready, { once: true });
             }).catch(function () {
+                if (seq !== loadSeq) return;
                 frames = null;
+                failed = true;
                 if (scrub) scrub.hidden = true;
             });
         }
+
+        /* Day / night switch: decode the matching GIF and swap it in, keeping
+           the current frame index, position within that frame, and play/pause. */
+        function swapTheme() {
+            if (!started) return; /* begin() will pick the current theme */
+            var url = themedSrc(img);
+            if (frames && url === loadedSrc) { loadSeq++; return; } /* also cancels a pending swap to the other theme */
+            if (!frames && failed) {
+                /* Live-GIF fallback: the <picture> source swaps the <img> itself;
+                   refresh a frozen canvas once the new image has loaded. */
+                if (!playing && !canvas.hidden) {
+                    var refresh = function () { if (!playing) legacyPause(); };
+                    if (img.complete) setTimeout(refresh, 0);
+                    img.addEventListener('load', refresh, { once: true });
+                }
+                return;
+            }
+            if (!frames) return; /* initial decode still running; handled below */
+            var seq = ++loadSeq;
+            decodeGif(url).then(function (f) {
+                if (seq !== loadSeq) return;
+                if (!f || f.length < 2) throw new Error('single frame');
+                setFrames(f);
+                loadedSrc = url;
+                if (index >= frames.length) index = frames.length - 1;
+                if (elapsed >= normDelay(frames[index].delay)) elapsed = 0;
+                fig.setAttribute('data-anim-src', url);
+                sizeCanvas();
+                draw();
+                if (playing && !raf) startLoop();
+            }).catch(function () { /* keep showing the current frames */ });
+        }
+        themeListeners.push(function () {
+            if (started && !frames && !failed) {
+                /* Theme changed while the first decode was in flight: if it
+                   loaded the other theme, swap once it lands. */
+                var waitSeq = loadSeq;
+                var check = function () {
+                    if (frames && loadedSrc !== themedSrc(img)) swapTheme();
+                    else if (!frames && !failed && loadSeq === waitSeq) setTimeout(check, 50);
+                };
+                setTimeout(check, 50);
+                return;
+            }
+            swapTheme();
+        });
         if (img.loading === 'lazy' && 'IntersectionObserver' in window) {
             var io = new IntersectionObserver(function (entries) {
                 if (entries.some(function (e) { return e.isIntersecting; })) { io.disconnect(); begin(); }

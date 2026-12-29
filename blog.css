@@ -1593,3 +1593,9 @@ body.notion-blog.moe-proto .post-content figure.figure-anim figcaption {
         border-color: rgba(0, 0, 0, 0.3);
     }
 }
+
+/* Day / night visuals: <picture> wrappers must not change figure layout */
+body.notion-blog .post-hero picture,
+body.notion-blog .post-content figure picture {
+    display: block;
+}
